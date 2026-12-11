@@ -1,12 +1,12 @@
-name = "cuestream/on-chain"
+name = "cuefinance/on-chain"
 version = "0.0.0"
 compiler = "v1.1.24"
 plutus = "v3"
 license = "Apache-2.0"
-description = "On-chain validators for cuestream"
+description = "On-chain validators for cuefinance"
 
 [repository]
-user = "cuestream"
+user = "cuefinance"
 project = "on-chain"
 platform = "github"
 

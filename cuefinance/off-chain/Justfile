@@ -1,6 +1,6 @@
 # Off-chain component (MeshJS + contracts-library, beta) — GiftCard gated by
 # the Settings protocol's pause flag
-# Part of cuestream
+# Part of cuefinance
 #
 # @meshsdk/core is pinned exactly in package.json, within the Mesh 2 peer
 # range of @contracts-library/meshjs, whose Settings parts src/settings.ts

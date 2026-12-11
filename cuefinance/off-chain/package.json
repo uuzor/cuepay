@@ -1,7 +1,7 @@
 {
-  "name": "cuestream-off-chain",
+  "name": "cuefinance-off-chain",
   "version": "0.0.0",
-  "description": "Off-chain GiftCard + contracts-library Settings bindings for cuestream — importable as a library",
+  "description": "Off-chain GiftCard + contracts-library Settings bindings for cuefinance — importable as a library",
   "type": "module",
   "main": "./dist/index.js",
   "module": "./dist/index.js",
