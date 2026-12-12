@@ -34,7 +34,7 @@ Principles:
 |---|---|---|
 | App | **Next.js (App Router, TypeScript)** in new `frontend/` | One deployable containing UI + BFF API routes for MVP; SSR for public invoice pages; mature wallet-ecosystem support. Alternative considered: Vite SPA + separate API — more moving parts, split auth/session handling. |
 | Styling/UI | Tailwind CSS + shadcn/ui-style primitives | Fast, consistent finance-ops density; ownable components. |
-| Wallet | **Mesh BrowserWallet (CIP-30)** via `@meshsdk/core` (already pinned) | Same library as builders; `signTx(tx, /*partial*/true)` returns witness sets the coordinator assembles (`TxBuilder.fromCbor` + `addWitnesses`). |
+| Wallet | **Mesh `BrowserWallet` (CIP-30)** via `@meshsdk/wallet` (pinned 2.0.1, same as core) with cuefinance's own mockup-styled UI | Same library family as builders; `signTx(tx, /*partial*/true)` returns witness sets the coordinator assembles (`TxBuilder.fromCbor` + `addWitnesses`). `@meshsdk/react` was evaluated and rejected for now: its 2.0.0-beta.2 build is broken under Next 16 (nested `libsodium-sumo.mjs` not shipped; Turbopack module-not-found, webpack worker killed) — revisit when a stable Mesh React ships. No Mesh component colors/styles are used anywhere. |
 | Chain reads (browser) | Read-only Mesh provider (Blockfrost-compatible) for balances/previews | Server indexer remains source of truth for workflow state. |
 | Data fetching | TanStack Query | Cache/invalidation around indexer sync + signing-round polling. |
 | Backend (BFF in same Next app initially) | Route handlers + **Postgres** (Drizzle schema) | Teams, members, requests, batches, signatures, invoices, audit — the persistence the current library lacks (in-memory store only today). |

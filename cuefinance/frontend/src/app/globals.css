@@ -1,0 +1,52 @@
+@import "tailwindcss";
+
+/* Design tokens:cuefinance frontend.
+   Extracted from the root HTML design mockups (Board/auth/balance/charts/
+   send/settings/transfer): --aip-* light set, --bc-* dark set, --tch-* chart
+   set. Font across all mockups: Inter. */
+@theme {
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, -apple-system, sans-serif;
+
+  /* light set (--aip-*) */
+  --color-cue-ink: #161616;
+  --color-cue-text: #2a2a2a;
+  --color-cue-muted: #8d8d86;
+  --color-cue-faint: #a3a39c;
+  --color-cue-line: #ececea;
+  --color-cue-soft: #f4f4f2;
+  --color-cue-card: #ffffff;
+  --color-cue-pill: #2b2b2b;
+
+  /* accents (--bc-*, --tch-*) */
+  --color-cue-up: #16a34a;
+  --color-cue-down: #e5484d;
+  --color-cue-blue: #0a7cff;
+
+  /* dark surfaces (--bc-*) */
+  --color-cue-night: #212121;
+  --color-cue-night-card: #000000;
+  --color-cue-night-surface: #1c1c1f;
+  --color-cue-night-hover: #26262a;
+  --color-cue-night-sub: #7d7d82;
+
+  --shadow-card: 0 10px 40px rgba(0, 0, 0, 0.03);
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  background-color: #e6ebe2;
+  color: var(--color-cue-text);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Board mockup page background (--aip-bg) */
+.cue-bg {
+  background:
+    radial-gradient(120% 90% at 85% 100%, #cfe0c2 0%, transparent 60%),
+    radial-gradient(90% 70% at 10% 0%, #f4f6f1 0%, transparent 70%),
+    #e6ebe2;
+}
