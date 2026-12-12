@@ -122,7 +122,9 @@ script credential usable as a wallet `admin` that reads the **live**
   closeThreshold)` with **unique per-wallet token names** derived from the
   wallet seed; classification finds the subject wallet by that asset name.
 
-**Branch completion — `settings_admin`:** a second authorizer
+**P2c split:** P2c-a wallet authorizer = `team_admin` (above, on `main`);
+P2c-b Settings authorizer = `settings_admin` (below, merged from
+`feat/p2c-settings-admin`). **Branch completion — `settings_admin`:** a second authorizer
 (`validators/settings_admin.ak`, parameterized only by `close_threshold`)
 can govern the Team Settings instance itself: propose/apply/close are
 authorized by the live config read from the spent settings input, and
@@ -176,6 +178,12 @@ All of the following were run and green at the time of writing:
 | Devnet — Phase 2 escrow (`invoice-escrow.integration.test.ts`) | **3/3** (lock/claim/deposit, post-expiry refund, post-expiry claim refused) |
 | Devnet — P2c team_admin (`team-admin.integration.test.ts`) | **6/6** (mint/update, live rotation, new-quorum spend/update, removed member refused, Close threshold-only refused then 3-of-3 close) |
 | Devnet — P2c settings_admin (`settings-admin.integration.test.ts`, branch) | **6/6** (plutus-governed settings launch by declared genesis quorum, fake-reference substitution rejected, wallet mint/fund, self-rotation propose→apply with no native quorum, rotated-config spend, settings Close at close_threshold only) |
+
+Clean-clone evidence: `just test` was run on a fresh clone of
+`feat/p2c-settings-admin` (no caches/artifacts) and after fast-forward
+merging it to `main`; both runs: **34 Aiken checks · 46 unit ·
+89 devnet-run tests, exit 0**. Full clean-clone output logs are saved in
+[`evidence/`](evidence/).
 
 Build/run commands (verified path — npm/Aiken directly):
 

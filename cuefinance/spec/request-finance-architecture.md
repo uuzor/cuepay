@@ -6,8 +6,10 @@
 > deposits; CSV import/export; member-rotation migration; plus the
 > Phase-2 Aiken validators `approval_policy` — amount-tiered
 > maker–checker incl. native tokens — and `invoice_escrow` with
-> claim/refund terms) and P2c Plutus `team_admin` (live rotation,
-> Close-stricter-than-Update).
+> claim/refund terms), P2c-a Plutus `team_admin` wallet authorizer (live
+> rotation, Close-stricter-than-Update), and P2c-b Plutus `settings_admin`
+> for self-governing Team Settings (see `P2C.md` for the branch history,
+> the critical fake-reference config-substitution finding, and its fix).
 > cuefinance is Money Finance for Cardano: invoicing, approvals, batch
 > payments and payroll for teams and businesses, with funds held in
 > policy-bound smart wallets. The reference product for the workflow is
@@ -426,7 +428,8 @@ for fund safety.
 | P1c | Invoices with deposit+metadata settlement; CSV import/export; migration ceremony tooling | Invoice paid only on observed deposit; full member-rotation migration rehearsed |
 | P2a | `approval_policy` spender (lovelace + native tiers) | Tier breach without checker sig fails on-chain |
 | P2b | `invoice_escrow` | Claim by member pre-expiry; refund post-expiry; claim while paused fails |
-| P2c (optional) | Plutus `team_admin` (live rotation, Close≢Update thresholds) | Rotation without migration; Close needs higher quorum than Update |
+| P2c-a | Plutus `team_admin` wallet authorizer (live rotation, Close≢Update thresholds) — **done** (`main`) | Rotation without migration; Close needs higher quorum than Update |
+| P2c-b | Plutus `settings_admin` Settings authorizer (self-governing Team Settings) — **done** (branch `feat/p2c-settings-admin`, merged) | Settings rotate by their own live quorum (no genesis lock-in); Close needs `close_threshold` |
 | P3 | Vesting streaming pay; DAO protocol settings | — |
 
 ## 12. Decisions resolved / to confirm

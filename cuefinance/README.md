@@ -75,11 +75,32 @@ just -f off-chain/Justfile unpause
 - Spends need the team M-of-N floor **and** every delegated spender (period caps, allowlists, approval tiers) — enforced on-chain.
 - The protocol pause flag gates only cuefinance's escrow validator; it does not freeze wallet spends. See [`Build.md`](Build.md) §5–6 for the security review and full limitation list (static native quorum ⇒ migration for rotation, inline-script tx-size budget, lovelace-only library caps, single-UTxO wallet serialization, no UI/hosted backend yet).
 
+## Security finding (fixed): fake-reference config substitution
+
+Adversarial review of the P2c `settings_admin` authorizer found a critical
+flaw: it read the live `WalletConfig` from the first reference input
+carrying a `"settings"`-named asset (**any** policy). An attacker could
+mint a fake settings token whose datum claimed `{members:[attacker],
+threshold:1}`, attach it as a reference input to a rotation
+propose/apply on the genuine instance, and pass the quorum check alone.
+
+- **Before fix (demonstrated live on devnet): 96.54% of wallet funds
+  extracted** (97,995,221 / 101,500,000 lovelace) with only the attacker's
+  signature.
+- **After fix: 0%** — the identical exploit is blocked at propose; the
+  authorizer now reads config only from the subject Settings UTxO itself
+  (spent input / creation output, strict NFT match by derived subject
+  policy). Reference inputs are never trusted for config.
+- Regression tests: Aiken `fake_reference_config_cannot_authorize_propose`;
+  devnet `rejects fake-reference config substitution (regression: 96.5%
+  extraction pre-fix)` in `off-chain/src/settings-admin.integration.test.ts`.
+  Full write-up: [`P2C.md`](P2C.md).
+
 ## Verification
 
-- Aiken: **26 checks** (`aiken check`, 0 errors/warnings)
-- Off-chain unit: **44 tests** (`npm test`)
-- Devnet (Yaci): **37 integration tests** across P0/P1a/P1b/P1c/Phase-2 suites
+- Aiken: **34 checks** (`aiken check`, 0 errors/warnings)
+- Off-chain unit: **46 tests** (`npm test`)
+- Devnet (Yaci): **43 integration tests** across P0/P1a/P1b/P1c/Phase-2/P2c suites (89 tests in the full `just test` devnet run; clean-clone evidence in [`evidence/`](evidence/))
 
 ## Network & devnet
 

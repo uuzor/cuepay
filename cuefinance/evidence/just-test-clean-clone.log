@@ -1,0 +1,515 @@
+[1m[36m▶ on-chain · building · Aiken[0m
+    Compiling cuefinance/on-chain 0.0.0 (.)
+    Resolving cuefinance/on-chain
+      Fetched 2 packages in 0.33s from cache
+    Compiling aiken-lang/stdlib v4.0.0 (./build/packages/aiken-lang-stdlib)
+    Compiling input-output-hk/contracts-library-aiken v0.1.0 (./build/packages/input-output-hk-contracts-library-aiken)
+   Generating project's blueprint (./plutus.json)
+      Summary 0 errors, 0 warnings
+[1m[36m▶ on-chain · testing · Aiken[0m
+    Compiling cuefinance/on-chain 0.0.0 (.)
+    Compiling aiken-lang/stdlib v4.0.0 (./build/packages/aiken-lang-stdlib)
+    Compiling input-output-hk/contracts-library-aiken v0.1.0 (./build/packages/input-output-hk-contracts-library-aiken)
+   Collecting all tests scenarios across all modules
+      Testing ...
+{
+  "seed": 3412718588,
+  "summary": {
+    "total": 34,
+    "passed": 34,
+    "failed": 0,
+    "kind": {
+      "unit": 34,
+      "property": 0
+    }
+  },
+  "modules": [
+    {
+      "name": "approval_policy",
+      "summary": {
+        "total": 7,
+        "passed": 7,
+        "failed": 0,
+        "kind": {
+          "unit": 7,
+          "property": 0
+        }
+      },
+      "tests": [
+        {
+          "title": "below_tier_needs_no_checkers",
+          "status": "pass",
+          "on_failure": "fail_immediately",
+          "execution_units": {
+            "mem": 366729,
+            "cpu": 113109133
+          }
+        },
+        {
+          "title": "at_bound_needs_no_checkers",
+          "status": "pass",
+          "on_failure": "fail_immediately",
+          "execution_units": {
+            "mem": 366729,
+            "cpu": 113109133
+          }
+        },
+        {
+          "title": "above_tier_requires_every_checker",
+          "status": "pass",
+          "on_failure": "fail_immediately",
+          "execution_units": {
+            "mem": 397397,
+            "cpu": 122968648
+          }
+        },
+        {
+          "title": "above_tier_missing_checker_fails",
+          "status": "pass",
+          "on_failure": "succeed_eventually",
+          "execution_units": {
+            "mem": 392703,
+            "cpu": 121610938
+          }
+        },
+        {
+          "title": "native_token_tier_governs_token_outflow",
+          "status": "pass",
+          "on_failure": "fail_immediately",
+          "execution_units": {
+            "mem": 408922,
+            "cpu": 125689114
+          }
+        },
+        {
+          "title": "native_token_tier_missing_checker_fails",
+          "status": "pass",
+          "on_failure": "succeed_eventually",
+          "execution_units": {
+            "mem": 404228,
+            "cpu": 124331404
+          }
+        },
+        {
+          "title": "rewritten_datum_state_fails",
+          "status": "pass",
+          "on_failure": "succeed_eventually",
+          "execution_units": {
+            "mem": 304650,
+            "cpu": 92181043
+          }
+        }
+      ]
+    },
+    {
+      "name": "invoice_escrow",
+      "summary": {
+        "total": 11,
+        "passed": 11,
+        "failed": 0,
+        "kind": {
+          "unit": 11,
+          "property": 0
+        }
+      },
+      "tests": [
+        {
+          "title": "claim_before_expiry_by_claimant",
+          "status": "pass",
+          "on_failure": "fail_immediately",
+          "execution_units": {
+            "mem": 209988,
+            "cpu": 69218975
+          }
+        },
+        {
+          "title": "claim_by_non_claimant_fails",
+          "status": "pass",
+          "on_failure": "succeed_eventually",
+          "execution_units": {
+            "mem": 181243,
+            "cpu": 58789638
+          }
+        },
+        {
+          "title": "claim_after_expiry_fails",
+          "status": "pass",
+          "on_failure": "succeed_eventually",
+          "execution_units": {
+            "mem": 165647,
+            "cpu": 53681605
+          }
+        },
+        {
+          "title": "claim_underpaying_release_fails",
+          "status": "pass",
+          "on_failure": "succeed_eventually",
+          "execution_units": {
+            "mem": 209988,
+            "cpu": 69218975
+          }
+        },
+        {
+          "title": "claim_while_paused_fails",
+          "status": "pass",
+          "on_failure": "succeed_eventually",
+          "execution_units": {
+            "mem": 153189,
+            "cpu": 48648906
+          }
+        },
+        {
+          "title": "refund_after_expiry_by_payer",
+          "status": "pass",
+          "on_failure": "fail_immediately",
+          "execution_units": {
+            "mem": 224509,
+            "cpu": 74004491
+          }
+        },
+        {
+          "title": "refund_before_expiry_fails",
+          "status": "pass",
+          "on_failure": "succeed_eventually",
+          "execution_units": {
+            "mem": 165115,
+            "cpu": 53521395
+          }
+        },
+        {
+          "title": "refund_by_stranger_fails_when_payer_pinned",
+          "status": "pass",
+          "on_failure": "succeed_eventually",
+          "execution_units": {
+            "mem": 195428,
+            "cpu": 63627890
+          }
+        },
+        {
+          "title": "zero_amount_datum_fails",
+          "status": "pass",
+          "on_failure": "succeed_eventually",
+          "execution_units": {
+            "mem": 92686,
+            "cpu": 26582029
+          }
+        },
+        {
+          "title": "script_payer_refund_needs_no_signature",
+          "status": "pass",
+          "on_failure": "fail_immediately",
+          "execution_units": {
+            "mem": 226130,
+            "cpu": 74483715
+          }
+        },
+        {
+          "title": "script_payer_refund_to_wrong_address_fails",
+          "status": "pass",
+          "on_failure": "succeed_eventually",
+          "execution_units": {
+            "mem": 200242,
+            "cpu": 66906685
+          }
+        }
+      ]
+    },
+    {
+      "name": "settings_admin",
+      "summary": {
+        "total": 8,
+        "passed": 8,
+        "failed": 0,
+        "kind": {
+          "unit": 8,
+          "property": 0
+        }
+      },
+      "tests": [
+        {
+          "title": "launch_mint_by_declared_members",
+          "status": "pass",
+          "on_failure": "fail_immediately",
+          "execution_units": {
+            "mem": 289850,
+            "cpu": 86153417
+          }
+        },
+        {
+          "title": "launch_mint_by_non_declared_signers_fails",
+          "status": "pass",
+          "on_failure": "succeed_eventually",
+          "execution_units": {
+            "mem": 291012,
+            "cpu": 86442866
+          }
+        },
+        {
+          "title": "propose_context_update_by_current_quorum",
+          "status": "pass",
+          "on_failure": "fail_immediately",
+          "execution_units": {
+            "mem": 364185,
+            "cpu": 107959450
+          }
+        },
+        {
+          "title": "close_needs_close_threshold",
+          "status": "pass",
+          "on_failure": "fail_immediately",
+          "execution_units": {
+            "mem": 294938,
+            "cpu": 87894493
+          }
+        },
+        {
+          "title": "close_with_threshold_only_fails",
+          "status": "pass",
+          "on_failure": "succeed_eventually",
+          "execution_units": {
+            "mem": 292970,
+            "cpu": 87280889
+          }
+        },
+        {
+          "title": "fake_reference_config_cannot_authorize_propose",
+          "status": "pass",
+          "on_failure": "succeed_eventually",
+          "execution_units": {
+            "mem": 391497,
+            "cpu": 114276356
+          }
+        },
+        {
+          "title": "genuine_quorum_still_passes_with_fake_ref_present",
+          "status": "pass",
+          "on_failure": "fail_immediately",
+          "execution_units": {
+            "mem": 395433,
+            "cpu": 115503564
+          }
+        },
+        {
+          "title": "close_cannot_be_masked_by_decoy_mint_netting",
+          "status": "pass",
+          "on_failure": "succeed_eventually",
+          "execution_units": {
+            "mem": 360572,
+            "cpu": 106063367
+          }
+        }
+      ]
+    },
+    {
+      "name": "team_admin",
+      "summary": {
+        "total": 8,
+        "passed": 8,
+        "failed": 0,
+        "kind": {
+          "unit": 8,
+          "property": 0
+        }
+      },
+      "tests": [
+        {
+          "title": "update_with_threshold_quorum",
+          "status": "pass",
+          "on_failure": "fail_immediately",
+          "execution_units": {
+            "mem": 370871,
+            "cpu": 109615445
+          }
+        },
+        {
+          "title": "update_below_threshold_fails",
+          "status": "pass",
+          "on_failure": "succeed_eventually",
+          "execution_units": {
+            "mem": 365773,
+            "cpu": 108098788
+          }
+        },
+        {
+          "title": "close_needs_close_threshold",
+          "status": "pass",
+          "on_failure": "fail_immediately",
+          "execution_units": {
+            "mem": 318257,
+            "cpu": 93804579
+          }
+        },
+        {
+          "title": "close_with_threshold_only_fails",
+          "status": "pass",
+          "on_failure": "succeed_eventually",
+          "execution_units": {
+            "mem": 316289,
+            "cpu": 93190975
+          }
+        },
+        {
+          "title": "mint_classification_with_threshold",
+          "status": "pass",
+          "on_failure": "fail_immediately",
+          "execution_units": {
+            "mem": 314261,
+            "cpu": 92773327
+          }
+        },
+        {
+          "title": "unrelated_context_fails",
+          "status": "pass",
+          "on_failure": "succeed_eventually",
+          "execution_units": {
+            "mem": 130879,
+            "cpu": 40864999
+          }
+        },
+        {
+          "title": "close_cannot_be_masked_by_decoy_mint_netting",
+          "status": "pass",
+          "on_failure": "succeed_eventually",
+          "execution_units": {
+            "mem": 383627,
+            "cpu": 111919087
+          }
+        },
+        {
+          "title": "close_with_decoy_input_fails_closed",
+          "status": "pass",
+          "on_failure": "succeed_eventually",
+          "execution_units": {
+            "mem": 276115,
+            "cpu": 82215451
+          }
+        }
+      ]
+    }
+  ]
+}
+      Summary 34 checks, 0 errors, 0 warnings
+[1m[36m▶ off-chain · testing · MeshJS[0m
+
+added 227 packages in 14s
+Bundled 11 validators from blueprint.
+
+ RUN  v2.1.9 /tmp/opencode/clean-cuepay/cuefinance/off-chain
+
+ ↓ src/settings-admin.integration.test.ts (6 tests | 6 skipped)
+ ↓ src/invoice-escrow.integration.test.ts (3 tests | 3 skipped)
+ ↓ src/payment-requests.integration.test.ts (3 tests | 3 skipped)
+ ↓ src/team-admin.integration.test.ts (6 tests | 6 skipped)
+ ↓ src/team-payment.integration.test.ts (5 tests | 5 skipped)
+ ↓ src/native-admin.integration.test.ts (8 tests | 8 skipped)
+ ↓ src/migration.integration.test.ts (5 tests | 5 skipped)
+ ↓ src/approval-policy.integration.test.ts (5 tests | 5 skipped)
+ ↓ src/invoices.integration.test.ts (2 tests | 2 skipped)
+ ✓ src/phase2.test.ts (9 tests) 453ms
+ ✓ src/native-admin.test.ts (13 tests) 35ms
+ ✓ src/payment-requests.test.ts (6 tests) 17ms
+ ✓ src/invoices.test.ts (6 tests) 89ms
+ ✓ src/team-policy.test.ts (4 tests) 445ms
+ ✓ src/migration.test.ts (2 tests) 828ms
+   ✓ migration ceremony parts (P1c) > builds same-tx transfer parts; refuses under-quorum and NFT transfer 819ms
+ ✓ src/settings.test.ts (6 tests) 124ms
+
+ Test Files  7 passed | 9 skipped (16)
+      Tests  46 passed | 43 skipped (89)
+   Start at  12:30:30
+   Duration  22.44s (transform 617ms, setup 0ms, collect 16.24s, tests 1.99s, environment 3ms, prepare 1.30s)
+
+[1m[36m▶ devnet · integration test · Yaci DevKit[0m
+Starting ephemeral Yaci devnet (logs: .yaci-devnet.log) ...
+Waiting for the devnet node, indexer and faucet (up to 150s) ...
+Testing Yaci devnet.
+✓ Indexer serving the chain (latest block: hash=9447a1ce3c70fe828ed76dc6d33c98500321731e51a312c7a34d6fbe62ba684d, height=36, slot=1827).
+✓ Blueprint loaded: 11 validator(s) ready to deploy against the devnet.
+
+Devnet integration smoke test passed.
+Running off-chain integration tests against the devnet ...
+Bundled 11 validators from blueprint.
+
+ RUN  v2.1.9 /tmp/opencode/clean-cuepay/cuefinance/off-chain
+
+ ✓ src/settings-admin.integration.test.ts (6 tests) 50599ms
+   ✓ P2c settings_admin (plutus-governed settings) on a Yaci devnet > launches a plutus-governed Team Settings by its declared genesis quorum 5214ms
+   ✓ P2c settings_admin (plutus-governed settings) on a Yaci devnet > rejects fake-reference config substitution (regression: 96.5% extraction pre-fix) 2219ms
+   ✓ P2c settings_admin (plutus-governed settings) on a Yaci devnet > mints + funds a plutus-admin wallet on this settings instance 6681ms
+   ✓ P2c settings_admin (plutus-governed settings) on a Yaci devnet > rotates members by the settings instance itself (no native quorum involved) 7387ms
+   ✓ P2c settings_admin (plutus-governed settings) on a Yaci devnet > wallet spends follow the rotated config (D counts, C does not) 2472ms
+   ✓ P2c settings_admin (plutus-governed settings) on a Yaci devnet > settings Close needs close_threshold (3), then wallet + settings close 4629ms
+ ✓ src/invoice-escrow.integration.test.ts (3 tests) 52313ms
+   ✓ Phase 2 invoice_escrow on a Yaci devnet > launches protocol settings + team wallet and derives the escrow 11765ms
+   ✓ Phase 2 invoice_escrow on a Yaci devnet > locks, refuses non-claimant, claims by member, deposits proceeds 6715ms
+   ✓ Phase 2 invoice_escrow on a Yaci devnet > refunds to the payer after expiry; claim after expiry refused 8770ms
+ ✓ src/payment-requests.integration.test.ts (3 tests) 28328ms
+   ✓ P1b payment requests + payroll batch on a Yaci devnet > sets up the payroll wallet and gets requests approved maker→checkers 9857ms
+   ✓ P1b payment requests + payroll batch on a Yaci devnet > pays the 5-employee payroll batch in one tx; re-run is a no-op 2480ms
+ ✓ src/team-admin.integration.test.ts (6 tests) 48926ms
+   ✓ Phase 2c team_admin on a Yaci devnet > mints a plutus-admin wallet under the threshold quorum and funds it 11695ms
+   ✓ Phase 2c team_admin on a Yaci devnet > updates permissions under the threshold quorum 2300ms
+   ✓ Phase 2c team_admin on a Yaci devnet > rotates members LIVE via settings (C out, D in) under genesis native quorum 7182ms
+   ✓ Phase 2c team_admin on a Yaci devnet > spends under the new quorum; removed member C no longer counts 2287ms
+   ✓ Phase 2c team_admin on a Yaci devnet > updates under the new quorum (team_admin reads live config) 2211ms
+   ✓ Phase 2c team_admin on a Yaci devnet > Close refuses threshold-only quorum, then succeeds with all 3 new members 2324ms
+ ✓ src/team-payment.integration.test.ts (5 tests) 30668ms
+   ✓ P1a payroll wallet payments on a Yaci devnet > registers admin, launches settings, mints the payroll wallet, funds it 9824ms
+   ✓ P1a payroll wallet payments on a Yaci devnet > pays a single employee under quorum within the weekly cap 2497ms
+   ✓ P1a payroll wallet payments on a Yaci devnet > pays a 3-employee payroll batch in one transaction (different quorum pair) 2408ms
+stdout | src/native-admin.integration.test.ts > Phase 0 native admin on a Yaci devnet
+[p0] beforeAll: provider + wallets
+[p0] beforeAll: funding A (3 UTxOs)
+
+stdout | src/native-admin.integration.test.ts > Phase 0 native admin on a Yaci devnet
+[p0] beforeAll: funding B, C
+
+stdout | src/native-admin.integration.test.ts > Phase 0 native admin on a Yaci devnet
+[p0] beforeAll: resolving network
+
+stdout | src/native-admin.integration.test.ts > Phase 0 native admin on a Yaci devnet > closes the wallet under a quorum signature (and only then)
+cuefinance admin action: CLOSE WALLET — RELEASES ALL FUNDS
+Subject: P0 test wallet
+Quorum: 2-of-3 native script f9e833da…5605
+Signers (2): 25bc0043…6b2a, 6918320a…4550
+Destinations:
+  - addr_test1qqjmcqzrfgeyqy2t6t0m47f6pmcfy3mcpw3gqpedjlakk2ktmsj3s9tsfq0m6jy4cgfa0w38ua638ftt9xsvw8d9vy0s860tsc: remaining wallet value
+Signing approves exactly this transaction. Verify the subject, quorum and destinations before signing.
+
+ ✓ src/native-admin.integration.test.ts (8 tests) 34513ms
+   ✓ Phase 0 native admin on a Yaci devnet > registers the native credential under a quorum signature 2106ms
+   ✓ Phase 0 native admin on a Yaci devnet > launches Team Settings under the native quorum 2786ms
+   ✓ Phase 0 native admin on a Yaci devnet > mints a smart wallet whose admin is the native script 2367ms
+   ✓ Phase 0 native admin on a Yaci devnet > updates permissions under a quorum signature 2272ms
+   ✓ Phase 0 native admin on a Yaci devnet > proposes and applies a mirror-preserving config change under quorum 6549ms
+   ✓ Phase 0 native admin on a Yaci devnet > closes the wallet under a quorum signature (and only then) 2384ms
+ ✓ src/migration.integration.test.ts (5 tests) 44648ms
+   ✓ P1c member-rotation migration on a Yaci devnet > deploys the old generation (C in quorum) and funds its wallet 9463ms
+   ✓ P1c member-rotation migration on a Yaci devnet > deploys the new generation (D replaces C) without touching the old 6753ms
+   ✓ P1c member-rotation migration on a Yaci devnet > moves 90 ADA old→new in a single Spend+Deposit transaction 2852ms
+   ✓ P1c member-rotation migration on a Yaci devnet > new wallet spends under the new quorum; removed member C no longer counts 2315ms
+   ✓ P1c member-rotation migration on a Yaci devnet > closes the old wallet and old Team Settings under the old quorum 4427ms
+ ✓ src/approval-policy.integration.test.ts (5 tests) 36871ms
+   ✓ Phase 2 approval_policy on a Yaci devnet > deploys wallet with period+approval spenders, funds ADA and tokens 13924ms
+   ✓ Phase 2 approval_policy on a Yaci devnet > below-tier spend needs only the floor quorum 2330ms
+   ✓ Phase 2 approval_policy on a Yaci devnet > above lovelace tier with both checkers succeeds 2316ms
+   ✓ Phase 2 approval_policy on a Yaci devnet > native-token tier: missing checker C refused, C signing succeeds 2412ms
+ ✓ src/invoices.integration.test.ts (2 tests) 32902ms
+   ✓ P1c invoice settlement on a Yaci devnet > sets up team + wallet and issues a 25 ADA invoice 7251ms
+   ✓ P1c invoice settlement on a Yaci devnet > settles partially then fully on observed metadata deposits; unmatched deposit ignored 6844ms
+ ✓ src/phase2.test.ts (9 tests) 347ms
+ ✓ src/native-admin.test.ts (13 tests) 33ms
+ ✓ src/payment-requests.test.ts (6 tests) 15ms
+ ✓ src/invoices.test.ts (6 tests) 58ms
+ ✓ src/team-policy.test.ts (4 tests) 444ms
+ ✓ src/migration.test.ts (2 tests) 729ms
+   ✓ migration ceremony parts (P1c) > builds same-tx transfer parts; refuses under-quorum and NFT transfer 721ms
+ ✓ src/settings.test.ts (6 tests) 177ms
+
+ Test Files  16 passed (16)
+      Tests  89 passed (89)
+   Start at  12:31:24
+   Duration  379.89s (transform 648ms, setup 0ms, collect 14.20s, tests 361.57s, environment 4ms, prepare 1.26s)
+
+Tearing down the ephemeral devnet ...
+[1m[30m[42m  ✓  All tests passed  [0m
