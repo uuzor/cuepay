@@ -129,7 +129,9 @@ authorized by the live config read from the spent settings input, and
 launch by the genesis config declared in the creation datum. New
 deployments can thus rotate members with no genesis-native involvement at
 all. Existing native-governed instances are unchanged (their auths are
-launch-time parameters).
+launch-time parameters). Full write-up — including the critical
+fake-reference config-substitution exploit found and fixed on the branch
+(96.54% extraction pre-fix → 0% post-fix): [`P2C.md`](P2C.md).
 
 ## 3. Repository map (as built)
 
