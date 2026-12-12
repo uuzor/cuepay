@@ -13,6 +13,7 @@ export * from "./invoice-escrow.js";
 export * from "./invoices.js";
 export * from "./migration.js";
 export * from "./native-admin.js";
+export * from "./settings-admin.js";
 export * from "./payment-requests.js";
 export * from "./settings.js";
 export * from "./team-policy.js";

@@ -153,7 +153,7 @@ export function plutusWalletAddress(
   };
 }
 
-function assertSigners(
+export function assertSigners(
   config: WalletConfig,
   signers: string[],
   required: number,

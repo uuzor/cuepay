@@ -100,6 +100,7 @@ validators (the scaffold gift-card example was removed entirely):
 | `approval_policy` (`validators/approval_policy.ak`) | `withdraw`, `publish` | Delegated spender. Per-asset net outflow (lovelace incl.) over NFT-bearing wallet UTxOs; tiers `{asset, bound, required[]}` — outflow **above** bound requires *every* required key to sign. Stateless (datum marker 0 via library reference helpers). Publish rejects malformed tiers. |
 | `invoice_escrow` (`validators/invoice_escrow.ak`) | `spend` (`Claim`/`Refund`) | Pause-gated by protocol Settings. Datum: invoice hash, release address, asset+amount, claimant keys, payer, expiry (ms). Claim: upper validity ≤ expiry + claimant signs + full amount to release address. Refund: lower validity > expiry + pinned payer signs/receives (anonymous-payer variant documented). |
 | `team_admin` (P2c, below) | `withdraw`, `publish` | See §2.1. |
+| `settings_admin` (P2c completion, branch `feat/p2c-settings-admin`) | `withdraw`, `publish` | Plutus-governed Team Settings: propose/apply/close authorized by the live config threshold (Close at `close_threshold`); launch authorized by the declared genesis config in the creation datum. Removes genesis-native lock-in for new deployments. |
 
 Off-chain: `approval-policy.ts` (parameterized script derivation, tier
 validation mirrored locally), `invoice-escrow.ts` (datum encoding, lock
@@ -120,6 +121,15 @@ script credential usable as a wallet `admin` that reads the **live**
   parameterized by `(settingsPolicy, settingsTokenName, walletTokenName,
   closeThreshold)` with **unique per-wallet token names** derived from the
   wallet seed; classification finds the subject wallet by that asset name.
+
+**Branch completion — `settings_admin`:** a second authorizer
+(`validators/settings_admin.ak`, parameterized only by `close_threshold`)
+can govern the Team Settings instance itself: propose/apply/close are
+authorized by the live config read from the spent settings input, and
+launch by the genesis config declared in the creation datum. New
+deployments can thus rotate members with no genesis-native involvement at
+all. Existing native-governed instances are unchanged (their auths are
+launch-time parameters).
 
 ## 3. Repository map (as built)
 
@@ -152,8 +162,8 @@ All of the following were run and green at the time of writing:
 
 | Suite | Result |
 |---|---|
-| `aiken check` (on-chain unit tests) | **26 checks, 0 errors/warnings** |
-| Off-chain unit tests (`npm test`, offline) | **44 passed** (7 files; devnet suites self-skip without `INDEXER_URL`) |
+| `aiken check` (on-chain unit tests) | **32 checks, 0 errors/warnings** |
+| Off-chain unit tests (`npm test`, offline) | **46 passed** (7 files; devnet suites self-skip without `INDEXER_URL`) |
 | Typecheck + library build (`tsc`) | clean |
 | Devnet integration — P0 native admin (`native-admin.integration.test.ts`) | **8/8** (unregistered-credential refusal, registration, settings launch, mint, 1-sig Close refused, quorum update, propose→apply, quorum close) |
 | Devnet — P1a payroll wallet (`team-payment.integration.test.ts`) | **5/5** (deposit funding, single spend, 1-sig refusal, weekly-cap breach refusal, 3-person batch) |
@@ -163,6 +173,7 @@ All of the following were run and green at the time of writing:
 | Devnet — Phase 2 approval (`approval-policy.integration.test.ts`) | **5/5** (below-tier, missing-checker refusal, all-checkers pass, native-token tier refuse/pass) |
 | Devnet — Phase 2 escrow (`invoice-escrow.integration.test.ts`) | **3/3** (lock/claim/deposit, post-expiry refund, post-expiry claim refused) |
 | Devnet — P2c team_admin (`team-admin.integration.test.ts`) | **6/6** (mint/update, live rotation, new-quorum spend/update, removed member refused, Close threshold-only refused then 3-of-3 close) |
+| Devnet — P2c settings_admin (`settings-admin.integration.test.ts`, branch) | **5/5** (plutus-governed settings launch by declared genesis quorum, wallet mint/fund, self-rotation propose→apply with no native quorum, rotated-config spend, settings Close at close_threshold only) |
 
 Build/run commands (verified path — npm/Aiken directly):
 
@@ -191,7 +202,7 @@ unit tests per finding, full devnet re-verification after fixes
 | 1 | **High — fixed** | `team_admin` classified actions by asset *name* netted across all minting policies: burning the real NFT (−1) while minting +1 of a same-name decoy token (attacker policy) netted to 0, reclassifying **Close as Update** and dodging `close_threshold` (drain at the ordinary threshold). | Fixed: subject wallet policy derived from the wallet input/output itself; mint quantity checked **per that policy**; multi-policy ambiguity fails closed. Tests: `close_cannot_be_masked_by_decoy_mint_netting`, `close_with_decoy_input_fails_closed`. |
 | 2 | Low — fixed | `invoice_escrow` accepted degenerate payer-controlled datums (`amount ≤ 0` makes release checks vacuous). | Fixed: spends require `datum.amount > 0`. Test: `zero_amount_datum_fails`. |
 | 3 | Low — fixed | Script-address payer could never refund (refund required a key signature a script can't produce) — funds locked forever post-expiry. | Fixed: script-payer refunds need no signature but must still release the full amount **to the payer script address**. Tests: `script_payer_refund_needs_no_signature`, `..._to_wrong_address_fails`. |
-| 4 | Medium — accepted/documented | Team Settings propose/apply auths remain the **genesis native quorum** even for plutus-admin wallets (P2c scope): removed genesis members retain Settings control until the Settings instance itself is migrated/rotated. | Documented residual (§5 limitations); wallet floor + admin follow live config, Settings control does not. |
+| 4 | Medium — addressed on branch for new deployments | Team Settings propose/apply auths remain the **genesis native quorum** even for plutus-admin wallets (P2c scope): removed genesis members retain Settings control until the Settings instance itself is migrated/rotated. | `settings_admin` (branch `feat/p2c-settings-admin`) governs new deployments live; pre-existing native-governed instances retain this residual until migrated. |
 | 5 | Medium — accepted/documented | Native-admin ↔ Settings `WalletConfig` mirror invariant is builder-enforced only; a raw library propose could desync spend floor from admin quorum. | Operational discipline + plutus admin mitigates for its wallets. |
 | 6 | Low — accepted | Escrow claimant can skim lock "pad" (lovelace above `amount` in the escrow UTxO) — release check is `>= amount` to the release address, residue is ungoverned. Trusted-member + exact-lock builders keep pad at min-UTxO. | Documented; lock exactly `amount` + minimum pad. |
 | 7 | Low — accepted | `approval_policy` tiers are **per-transaction** (non-cumulative) and required signers need not be wallet members; external-payer fees aren't in tier outflow. | Pair with period-limit spenders; deployment-time policy review. |

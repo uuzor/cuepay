@@ -23,6 +23,13 @@ import {
   teamAdminScript,
   uniqueWalletTokenName,
 } from "./team-admin.js";
+import {
+  closePlutusSettingsParts,
+  launchPlutusSettingsParts,
+  plutusSettingsDeployment,
+  plutusSettingsRefFor,
+  settingsAdminScript,
+} from "./settings-admin.js";
 import { payrollWalletPolicy } from "./team-policy.js";
 import type { TeamWalletDeployment } from "./team-wallet.js";
 
@@ -155,6 +162,54 @@ describe("team_admin builder (Phase 2c)", () => {
         seedUtxo, datum: { spenders: [], depositors: [] },
       }),
     ).toThrow(/not in the current team config/);
+  });
+});
+
+describe("settings_admin builder (P2c completion, branch)", () => {
+  const dep = plutusSettingsDeployment({
+    seedUtxo: { txHash: "00".repeat(32), outputIndex: 0 },
+    closeThreshold: 3,
+    applyDelay: 0,
+  });
+  const CONFIG = { members: [A, B, C], threshold: 2 };
+  const fakeUtxo = {
+    input: { txHash: "00".repeat(32), outputIndex: 0 },
+    output: {
+      address:
+        "addr_test1qpv3hk8x3x9xnc9v4x8c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4",
+      amount: [],
+    },
+  } as never;
+
+  it("derives a deterministic authorizer + settings policy (no hash cycle)", () => {
+    expect(settingsAdminScript(3).code).toBe(settingsAdminScript(3).code);
+    expect(settingsAdminScript(3).code).not.toBe(settingsAdminScript(2).code);
+    expect(dep.adminHash).toMatch(/^[0-9a-f]{56}$/);
+    expect(dep.settingsPolicy).toMatch(/^[0-9a-f]{56}$/);
+    expect(dep.settingsPolicy).not.toBe(dep.adminHash);
+    const ref = plutusSettingsRefFor(dep, 0);
+    expect(ref.policyId).toBe(dep.settingsPolicy);
+    expect(ref.address.startsWith("addr_test")).toBe(true);
+    expect(() => settingsAdminScript(0)).toThrow(/closeThreshold/);
+  });
+
+  it("launch/close builders refuse under-quorum and non-member signers", () => {
+    expect(() =>
+      launchPlutusSettingsParts({
+        deployment: dep, seedUtxo: fakeUtxo, config: CONFIG, signers: [A],
+      }),
+    ).toThrow(/needs 2/);
+    expect(() =>
+      launchPlutusSettingsParts({
+        deployment: dep, seedUtxo: fakeUtxo, config: CONFIG,
+        signers: [A, "dd".repeat(28)],
+      }),
+    ).toThrow(/not in the current team config/);
+    expect(() =>
+      closePlutusSettingsParts({
+        deployment: dep, settingsUtxo: fakeUtxo, config: CONFIG, signers: [A, B],
+      }),
+    ).toThrow(/needs 3/);
   });
 });
 
