@@ -22,6 +22,10 @@
   --color-cue-down: #e5484d;
   --color-cue-blue: #0a7cff;
 
+  /* send-screen navy (--ss-*) */
+  --color-cue-navy: #05061a;
+  --color-cue-navy-ink: #4b5cff;
+
   /* dark surfaces (--bc-*) */
   --color-cue-night: #212121;
   --color-cue-night-card: #000000;
@@ -49,4 +53,12 @@ body {
     radial-gradient(120% 90% at 85% 100%, #cfe0c2 0%, transparent 60%),
     radial-gradient(90% 70% at 10% 0%, #f4f6f1 0%, transparent 70%),
     #e6ebe2;
+}
+
+/* Send-screen conic halo (--ss-conic / --ss-halo), softened for section use */
+.cue-navy-glow {
+  background:
+    radial-gradient(80% 120% at 50% 0%, rgba(124, 140, 255, 0.35) 0%, transparent 55%),
+    radial-gradient(60% 90% at 90% 110%, rgba(70, 95, 255, 0.25) 0%, transparent 60%),
+    #05061a;
 }

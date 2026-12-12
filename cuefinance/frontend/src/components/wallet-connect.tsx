@@ -22,15 +22,14 @@ function shortAddress(address: string): string {
 }
 
 /**
- * CIP-30 wallet connect with cuefinance's own (mockup-derived) styling —
- * no Mesh component colors/styles. Uses BrowserWallet from @meshsdk/wallet
- * (the same class @meshsdk/react wraps; the beta React package itself is
+ * CIP-30 wallet connect, styled entirely from the cuefinance mockup tokens
+ * (no Mesh component UI/colors). Uses BrowserWallet from @meshsdk/wallet
+ * (the primitives @meshsdk/react wraps; the beta React package itself is
  * not buildable under Next 16 — broken nested libsodium packaging).
  * F0 scope: discover, connect, show address + payment key hash + network.
- * Disconnect clears local UI state (CIP-30 enablement persists wallet-side).
  * Session sign-in arrives with the backend (FRONTEND.md B4).
  */
-export function WalletConnect() {
+export function WalletConnect({ large = false }: { large?: boolean }) {
   const [wallets, setWallets] = useState<WalletInfo[]>([]);
   const [connected, setConnected] = useState<Connected | null>(null);
   const [connectingId, setConnectingId] = useState<string | null>(null);
@@ -74,23 +73,23 @@ export function WalletConnect() {
 
   if (connected) {
     return (
-      <div className="flex items-center gap-3 rounded-full border border-cue-line bg-cue-card py-1.5 pr-2 pl-4 shadow-card">
+      <div className="inline-flex items-center gap-3 rounded-full bg-cue-night py-1.5 pr-1.5 pl-4 text-white shadow-card">
         <span className="h-2 w-2 shrink-0 rounded-full bg-cue-up" aria-hidden />
         <div className="leading-tight">
-          <p className="text-sm font-medium text-cue-ink">
+          <p className="text-sm font-medium">
             {connected.name}{" "}
-            <span className="font-normal text-cue-muted">
+            <span className="font-normal text-cue-night-sub">
               · {connected.networkId === 1 ? "Mainnet" : "Testnet"}
             </span>
           </p>
-          <p className="font-mono text-[11px] text-cue-muted" title={connected.address}>
+          <p className="font-mono text-[11px] text-cue-night-sub" title={connected.address}>
             {shortAddress(connected.address)} · key {short(keyHash)}
           </p>
         </div>
         <button
           type="button"
           onClick={() => setConnected(null)}
-          className="rounded-full bg-cue-soft px-3 py-1.5 text-xs font-medium text-cue-text transition hover:bg-cue-line"
+          className="rounded-full bg-cue-night-surface px-3 py-1.5 text-xs font-medium text-white transition hover:bg-cue-night-hover"
         >
           Disconnect
         </button>
@@ -103,12 +102,17 @@ export function WalletConnect() {
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
-        className="rounded-full bg-cue-pill px-5 py-2.5 text-sm font-medium text-white transition hover:bg-cue-ink"
+        className={`rounded-full bg-cue-pill font-medium text-white transition hover:bg-cue-ink ${
+          large ? "px-7 py-3.5 text-base" : "px-5 py-2.5 text-sm"
+        }`}
       >
         Connect wallet
       </button>
       {open && (
-        <div className="absolute right-0 z-50 mt-2 w-72 rounded-[18px] border border-cue-line bg-cue-card p-2 shadow-card">
+        <div className="absolute right-0 z-50 mt-2 w-80 rounded-[22px] border border-cue-line bg-cue-card p-2 shadow-card">
+          <p className="px-3 pt-2 pb-1 text-xs font-medium tracking-wide text-cue-muted uppercase">
+            Choose a wallet
+          </p>
           {wallets.length === 0 ? (
             <div className="px-3 py-4 text-sm text-cue-muted">
               No Cardano wallet detected. Install{" "}
@@ -120,19 +124,23 @@ export function WalletConnect() {
                 key={w.id}
                 type="button"
                 disabled={connectingId !== null}
-                className="flex w-full items-center gap-3 rounded-[12px] px-3 py-2.5 text-left transition hover:bg-cue-soft disabled:opacity-60"
+                className="flex w-full items-center gap-3 rounded-[14px] px-3 py-2.5 text-left transition hover:bg-cue-soft disabled:opacity-60"
                 onClick={() => void onConnect(w)}
               >
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={w.icon} alt="" className="h-6 w-6 rounded-full" />
-                <span className="text-sm font-medium text-cue-ink">
-                  {connectingId === w.id ? "Connecting…" : w.name}
+                <img src={w.icon} alt="" className="h-9 w-9 rounded-[10px]" />
+                <span className="flex-1">
+                  <span className="block text-sm font-medium text-cue-ink">{w.name}</span>
+                  <span className="block text-xs text-cue-faint">
+                    {connectingId === w.id ? "Connecting…" : "CIP-30 wallet"}
+                  </span>
                 </span>
+                <span aria-hidden className="text-cue-faint">›</span>
               </button>
             ))
           )}
           {error && <p className="px-3 pt-2 pb-1 text-xs text-cue-down">{error}</p>}
-          <p className="px-3 pt-2 pb-1 text-[11px] text-cue-faint">
+          <p className="px-3 pt-2 pb-2 text-[11px] text-cue-faint">
             Your wallet signs; cuefinance never holds keys.
           </p>
         </div>
