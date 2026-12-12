@@ -73,11 +73,11 @@ just -f off-chain/Justfile unpause
 
 - No key ever holds wallet admin authority: admin actions need a native-script quorum withdraw-0 + member signatures, or the Plutus `team_admin` reading the live config.
 - Spends need the team M-of-N floor **and** every delegated spender (period caps, allowlists, approval tiers) — enforced on-chain.
-- The protocol pause flag gates only cuefinance's escrow validator; it does not freeze wallet spends. See [`Build.md`](Build.md) §5 for the full limitation list (static native quorum ⇒ migration for rotation, inline-script tx-size budget, lovelace-only library caps, single-UTxO wallet serialization, no UI/hosted backend yet).
+- The protocol pause flag gates only cuefinance's escrow validator; it does not freeze wallet spends. See [`Build.md`](Build.md) §5–6 for the security review and full limitation list (static native quorum ⇒ migration for rotation, inline-script tx-size budget, lovelace-only library caps, single-UTxO wallet serialization, no UI/hosted backend yet).
 
 ## Verification
 
-- Aiken: **21 checks** (`aiken check`, 0 errors/warnings)
+- Aiken: **26 checks** (`aiken check`, 0 errors/warnings)
 - Off-chain unit: **44 tests** (`npm test`)
 - Devnet (Yaci): **37 integration tests** across P0/P1a/P1b/P1c/Phase-2 suites
 

@@ -152,7 +152,7 @@ All of the following were run and green at the time of writing:
 
 | Suite | Result |
 |---|---|
-| `aiken check` (on-chain unit tests) | **21 checks, 0 errors/warnings** |
+| `aiken check` (on-chain unit tests) | **26 checks, 0 errors/warnings** |
 | Off-chain unit tests (`npm test`, offline) | **44 passed** (7 files; devnet suites self-skip without `INDEXER_URL`) |
 | Typecheck + library build (`tsc`) | clean |
 | Devnet integration — P0 native admin (`native-admin.integration.test.ts`) | **8/8** (unregistered-credential refusal, registration, settings launch, mint, 1-sig Close refused, quorum update, propose→apply, quorum close) |
@@ -177,7 +177,31 @@ npm install && npm run typecheck && npm test && npm run build
 # Suites self-skip when no devnet is reachable.
 ```
 
-## 5. Limitations (known, deliberate or inherited)
+## 5. Security review (2026-12-12)
+
+Scope: cuefinance's three Aiken validators (`approval_policy`,
+`invoice_escrow`, `team_admin`), the protocol-settings reader, and their
+composition with the library wallet/settings/native-admin. Method:
+adversarial read of validator + library predicate sources, attack-case
+unit tests per finding, full devnet re-verification after fixes
+(`just test`: 26 Aiken checks · 44 unit · 81 devnet-run tests, all green).
+
+| # | Severity | Finding | Disposition |
+|---|---|---|---|
+| 1 | **High — fixed** | `team_admin` classified actions by asset *name* netted across all minting policies: burning the real NFT (−1) while minting +1 of a same-name decoy token (attacker policy) netted to 0, reclassifying **Close as Update** and dodging `close_threshold` (drain at the ordinary threshold). | Fixed: subject wallet policy derived from the wallet input/output itself; mint quantity checked **per that policy**; multi-policy ambiguity fails closed. Tests: `close_cannot_be_masked_by_decoy_mint_netting`, `close_with_decoy_input_fails_closed`. |
+| 2 | Low — fixed | `invoice_escrow` accepted degenerate payer-controlled datums (`amount ≤ 0` makes release checks vacuous). | Fixed: spends require `datum.amount > 0`. Test: `zero_amount_datum_fails`. |
+| 3 | Low — fixed | Script-address payer could never refund (refund required a key signature a script can't produce) — funds locked forever post-expiry. | Fixed: script-payer refunds need no signature but must still release the full amount **to the payer script address**. Tests: `script_payer_refund_needs_no_signature`, `..._to_wrong_address_fails`. |
+| 4 | Medium — accepted/documented | Team Settings propose/apply auths remain the **genesis native quorum** even for plutus-admin wallets (P2c scope): removed genesis members retain Settings control until the Settings instance itself is migrated/rotated. | Documented residual (§5 limitations); wallet floor + admin follow live config, Settings control does not. |
+| 5 | Medium — accepted/documented | Native-admin ↔ Settings `WalletConfig` mirror invariant is builder-enforced only; a raw library propose could desync spend floor from admin quorum. | Operational discipline + plutus admin mitigates for its wallets. |
+| 6 | Low — accepted | Escrow claimant can skim lock "pad" (lovelace above `amount` in the escrow UTxO) — release check is `>= amount` to the release address, residue is ungoverned. Trusted-member + exact-lock builders keep pad at min-UTxO. | Documented; lock exactly `amount` + minimum pad. |
+| 7 | Low — accepted | `approval_policy` tiers are **per-transaction** (non-cumulative) and required signers need not be wallet members; external-payer fees aren't in tier outflow. | Pair with period-limit spenders; deployment-time policy review. |
+| 8 | Info — verified clean | `approval_policy`: stateless datum guard, publish-time tier validation, NFT-authenticated wallet identification (one-shot NFT can't be forged), signatory checks use ledger-verified `extra_signatories`. `invoice_escrow`: pause read fails closed, claim/refund time branches are disjoint, single-spend replay protection by ledger. `team_admin`: quorums via library `members_signed` (dedupes, range-validates); settings NFT strict lookup; unrelated contexts fail. | No action. |
+
+Residual risk is dominated by: unaudited pre-release library, devnet-only
+verification (no preprod/mainnet run yet), and operational key custody
+(genesis quorum, signer review discipline). No criticals remain open.
+
+## 6. Limitations (known, deliberate or inherited)
 
 **Library / platform**
 - contracts-library is **pre-release (v0.x) and unaudited**; script hashes

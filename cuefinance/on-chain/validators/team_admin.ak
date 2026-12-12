@@ -3,7 +3,7 @@ use aiken/crypto.{VerificationKeyHash}
 use cardano/address
 use cardano/address.{Credential, Script}
 use cardano/assets
-use cardano/assets.{AssetName, Assets, PolicyId}
+use cardano/assets.{AssetName, Assets, PolicyId, quantity_of}
 use cardano/certificate.{Certificate}
 use cardano/transaction.{InlineDatum, Input, NoDatum, Output, Transaction, placeholder}
 use contracts_library/settings/types as settings_types
@@ -30,29 +30,21 @@ use helpers.{mock_output_reference}
 // transaction they sign. The Settings instance's own propose/apply auths
 // remain the native quorum (genesis set) — see the architecture spec §2.
 
-/// Whether `value` carries a positive amount of an asset named `name`
-/// (any policy). The wallet token name is unique per wallet by builders.
-fn has_token_name(value: Assets, name: ByteArray) -> Bool {
-  list.any(
+/// Policies under which `value` carries a positive amount of asset `name`.
+/// The wallet token name is unique per wallet by builders, but policies are
+/// still derived per-policy below: netting quantities across policies would
+/// let a decoy mint (+1 same-name token, attacker policy) reclassify a
+/// Close (burn -1) as an Update (net 0) and dodge `close_threshold`.
+fn token_policies(value: Assets, name: ByteArray) -> List<PolicyId> {
+  list.filter_map(
     assets.flatten(value),
     fn(triple) {
-      let (_, asset_name, quantity) = triple
-      asset_name == name && quantity > 0
+      let (policy_id, asset_name, quantity) = triple
+      if asset_name == name && quantity > 0 { Some(policy_id) } else { None }
     },
   )
 }
 
-/// Net minted quantity summed over policies for asset `name`.
-fn minted_qty(mint: Assets, name: ByteArray) -> Int {
-  list.foldl(
-    assets.flatten(mint),
-    0,
-    fn(triple, total) {
-      let (_, asset_name, quantity) = triple
-      if asset_name == name { total + quantity } else { total }
-    },
-  )
-}
 
 validator team_admin(
   settings_policy: PolicyId,
@@ -62,30 +54,52 @@ validator team_admin(
 ) {
   withdraw(_redeemer: Data, _own_credential: Credential, tx: Transaction) {
     let config = get_wallet_config(tx, settings_policy, settings_token_name)
-    let has_input = list.any(
-      tx.inputs,
-      fn(input) { has_token_name(input.output.value, wallet_token_name) },
+    // The subject wallet's policy is derived from the token-name asset in
+    // the wallet input (or, for Mint, the creation output). Minted quantity
+    // is checked for THAT policy only — decoy same-name tokens under other
+    // policies cannot net against the real burn/mint. Ambiguous multi-policy
+    // presence fails closed.
+    let in_policies = list.unique(
+      list.flat_map(
+        tx.inputs,
+        fn(input) { token_policies(input.output.value, wallet_token_name) },
+      ),
     )
-    let has_output = list.any(
-      tx.outputs,
-      fn(output) { has_token_name(output.value, wallet_token_name) },
+    let out_policies = list.unique(
+      list.flat_map(
+        tx.outputs,
+        fn(output) { token_policies(output.value, wallet_token_name) },
+      ),
     )
-    let minted = minted_qty(tx.mint, wallet_token_name)
-    if minted == -1 && has_input {
-      // Close: burn of the wallet NFT — stricter quorum.
-      members_signed(
-        config.members,
-        close_threshold,
-        tx.extra_signatories,
-      )
-    } else if minted == 1 && has_output && !has_input {
-      // Mint: wallet creation output, no prior wallet input.
-      members_signed(config.members, config.threshold, tx.extra_signatories)
-    } else if minted == 0 && has_input && has_output {
-      // UpdatePermissions: wallet continues, nothing minted/burned.
-      members_signed(config.members, config.threshold, tx.extra_signatories)
-    } else {
-      False
+    when in_policies is {
+      [wallet_policy] -> {
+        let minted = quantity_of(tx.mint, wallet_policy, wallet_token_name)
+        if minted == -1 {
+          // Close: burn of the wallet NFT — stricter quorum.
+          members_signed(
+            config.members,
+            close_threshold,
+            tx.extra_signatories,
+          )
+        } else if minted == 0 && list.has(out_policies, wallet_policy) {
+          // UpdatePermissions: wallet continues under the same policy.
+          members_signed(config.members, config.threshold, tx.extra_signatories)
+        } else {
+          False
+        }
+      }
+      [] -> when out_policies is {
+        // Mint: creation output under a fresh policy, minted exactly +1.
+        [wallet_policy] ->
+          quantity_of(tx.mint, wallet_policy, wallet_token_name) == 1
+            && members_signed(
+              config.members,
+              config.threshold,
+              tx.extra_signatories,
+            )
+        _ -> False
+      }
+      _ -> False
     }
   }
 
@@ -243,6 +257,70 @@ test unrelated_context_fails() fail {
     ..placeholder,
     inputs: [],
     outputs: [],
+    reference_inputs: [settings_input([member_a, member_b, member_c], 2)],
+    extra_signatories: [member_a, member_b, member_c],
+  }
+  run_withdraw(tx)
+}
+
+const decoy_policy = #"44444444444444444444444444444444444444444444444444444444"
+
+test close_cannot_be_masked_by_decoy_mint_netting() fail {
+  // Attack: burn the real NFT (-1) while minting +1 of a same-name decoy
+  // token and emitting a decoy output, trying to reclassify Close as
+  // Update (net 0 across policies) and dodge close_threshold=3 with only
+  // the 2-of-3 threshold quorum. Per-policy classification must still
+  // demand the close quorum.
+  let (ins, _outs) = wallet_io(True, False)
+  let decoy_out = Output {
+    address: address.from_script(decoy_policy),
+    value: assets.from_asset(decoy_policy, token_name, 1),
+    datum: NoDatum,
+    reference_script: None,
+  }
+  let tx = Transaction {
+    ..placeholder,
+    inputs: ins,
+    outputs: [decoy_out],
+    mint: assets.merge(
+      assets.from_asset(wallet_policy, token_name, -1),
+      assets.from_asset(decoy_policy, token_name, 1),
+    ),
+    reference_inputs: [settings_input([member_a, member_b, member_c], 2)],
+    extra_signatories: [member_a, member_b],
+  }
+  run_withdraw(tx)
+}
+
+test close_with_decoy_input_fails_closed() fail {
+  // A second same-name input under another policy makes the subject
+  // ambiguous: fail closed even with the full close quorum.
+  let wallet_value =
+    assets.from_lovelace(3_000_000)
+      |> assets.add(wallet_policy, token_name, 1)
+  let wallet_in = Input {
+    output_reference: mock_output_reference(0),
+    output: Output {
+      address: address.from_script(wallet_policy),
+      value: wallet_value,
+      datum: NoDatum,
+      reference_script: None,
+    },
+  }
+  let decoy_in = Input {
+    output_reference: mock_output_reference(1),
+    output: Output {
+      address: address.from_script(decoy_policy),
+      value: assets.from_asset(decoy_policy, token_name, 1),
+      datum: NoDatum,
+      reference_script: None,
+    },
+  }
+  let tx = Transaction {
+    ..placeholder,
+    inputs: [wallet_in, decoy_in],
+    outputs: [],
+    mint: assets.from_asset(wallet_policy, token_name, -1),
     reference_inputs: [settings_input([member_a, member_b, member_c], 2)],
     extra_signatories: [member_a, member_b, member_c],
   }

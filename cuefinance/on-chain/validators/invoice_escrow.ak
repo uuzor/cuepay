@@ -2,7 +2,7 @@ use aiken/collection/list
 use aiken/crypto.{VerificationKeyHash}
 use aiken/interval.{Finite, Interval, IntervalBound}
 use cardano/address
-use cardano/address.{Address, VerificationKey}
+use cardano/address.{Address, Script, VerificationKey}
 use cardano/assets
 use cardano/assets.{AssetName, PolicyId, quantity_of}
 use cardano/transaction.{NoDatum, Output, OutputReference, Transaction, placeholder}
@@ -85,10 +85,17 @@ fn is_refund(datum: InvoiceEscrowDatum, tx: Transaction) -> Bool {
   expect Finite(lower) = tx.validity_range.lower_bound.bound_type
   lower > datum.expiry
     && when datum.payer is {
-      Some(payer_address) -> {
-        expect VerificationKey(payer_hash) = payer_address.payment_credential
-        list.has(tx.extra_signatories, payer_hash)
-          && released_to(payer_address, datum.asset_policy, datum.asset_name, tx)
+      Some(payer_address) -> when payer_address.payment_credential is {
+        // Key payer: payer must sign (refund goes to their own address).
+        VerificationKey(payer_hash) ->
+          list.has(tx.extra_signatories, payer_hash)
+            && released_to(payer_address, datum.asset_policy, datum.asset_name, tx)
+              >= datum.amount
+        // Script payer cannot sign: anyone may trigger the refund, but
+        // the full amount must still land at the payer script address
+        // (funds return to the payer's own rules, never to the trigger).
+        Script(_) ->
+          released_to(payer_address, datum.asset_policy, datum.asset_name, tx)
             >= datum.amount
       }
       None -> {
@@ -117,7 +124,9 @@ validator invoice_escrow(
     expect Some(datum) = datum
     let settings =
       protocol_settings.read(tx, settings_policy, settings_token_name)
-    !settings.pause_protocol && when redeemer is {
+    // The datum is payer-controlled (anyone can lock funds here with any
+    // datum): refuse degenerate amounts outright.
+    datum.amount > 0 && !settings.pause_protocol && when redeemer is {
       Claim -> is_claim(datum, tx)
       Refund -> is_refund(datum, tx)
     }
@@ -263,4 +272,39 @@ test refund_by_stranger_fails_when_payer_pinned() fail {
     ],
   } |> with_settings(False)
   run_spend(test_datum(), Refund, tx)
+}
+
+test zero_amount_datum_fails() fail {
+  let datum = InvoiceEscrowDatum { ..test_datum(), amount: 0 }
+  let tx = escrow_tx(test_expiry - 60_000, test_expiry - 1_000, 25_000_000, [claimant])
+    |> with_settings(False)
+  run_spend(datum, Claim, tx)
+}
+
+test script_payer_refund_needs_no_signature() {
+  // Payer is a script address: it cannot sign, so refund only requires
+  // the full amount to land back at the payer script address.
+  let payer_addr = address.from_script(payer_key)
+  let datum = InvoiceEscrowDatum { ..test_datum(), payer: Some(payer_addr) }
+  let tx = Transaction {
+    ..escrow_tx(test_expiry + 1_000, test_expiry + 60_000, 25_000_000, [stranger]),
+    outputs: [
+      Output {
+        address: payer_addr,
+        value: assets.from_lovelace(25_000_000),
+        datum: NoDatum,
+        reference_script: None,
+      },
+    ],
+  } |> with_settings(False)
+  run_spend(datum, Refund, tx)
+}
+
+test script_payer_refund_to_wrong_address_fails() fail {
+  let payer_addr = address.from_script(payer_key)
+  let datum = InvoiceEscrowDatum { ..test_datum(), payer: Some(payer_addr) }
+  let tx = escrow_tx(test_expiry + 1_000, test_expiry + 60_000, 25_000_000, [stranger])
+    |> with_settings(False)
+  // Release goes to the claimant (key) address, not the payer script.
+  run_spend(datum, Refund, tx)
 }
