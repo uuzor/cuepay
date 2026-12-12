@@ -1,25 +1,34 @@
-# cuefinance frontend (F0)
+# cuefinance frontend
 
-Next.js landing page + CIP-30 wallet connect for cuefinance — Money Finance
-for Cardano. Identification/scope: [`../FRONTEND.md`](../FRONTEND.md).
-Design: Prava-inspired layout/type (serif display headlines, mono labels,
-warm paper `#fffdfa`, teal `#0d9488`, near-black ink) merged with the root
-HTML mockups' neutrals — tokens in `src/app/globals.css` (`cue-*`), fonts
-IBM Plex Serif / IBM Plex Mono / Inter via `next/font`. All copy is
-cuefinance's own; only layout/type/color *patterns* are referenced.
+Next.js app for cuefinance — Money Finance for Cardano. Based on the
+extracted `cuefinance-money-finance-app` prototype (single-file
+`components/cuefinance-app.tsx`), now separated into routes:
 
-Wallet connection uses `BrowserWallet` from `@meshsdk/wallet` (2.0.1, same
-pin as `off-chain/`) behind cuefinance's own mockup-styled UI — no Mesh
-React components or colors. (`@meshsdk/react` 2.0.0-beta.2 was evaluated
-and rejected: broken nested libsodium packaging under Next 16.) Connected
-state shows wallet name, truncated address, payment key hash and network.
-No backend/session yet (F1+ slices per FRONTEND.md §8).
+| Route | What |
+|---|---|
+| `/` | Landing page (hero, features, how-it-works, security, demo steps, wallet connect) |
+| `/app` | Workspace app (extracted `CuefinanceApp`: overview, wallets, requests, approvals, invoices, payroll, team, settings — mock data, wiring pending) |
+| `/wizard` | Wallet wizard step 1 — workspace + members & quorum |
+| `/wizard/governance` | Step 2 — governance (native/plutus) + wallet template |
+| `/wizard/review` | Step 3 — review & sign (chain steps checklist) |
+| `/wizard/fund` | Step 4 — fund + done |
+
+Wizard pages share a focused centered layout (`components/wizard/wizard-shell.tsx`:
+artwork panel left, form right) with state in `wizard-context.tsx`
+(sessionStorage-persisted). Wallet connect (`components/wallet-connect.tsx`)
+uses `BrowserWallet` from `@meshsdk/wallet` (2.0.1) with fully custom UI —
+no Mesh React components/colors (beta package unbuildable under Next 16;
+see `../FRONTEND.md`). Signing rounds/backend arrive with slices B1–B4.
 
 ## Run
 
 ```bash
-just build   # production build (standalone component contract)
-just dev     # local dev server on http://localhost:3000
+just build   # pnpm install (frozen) + next build
+just dev     # dev server
 just test    # smoke: production build must succeed
 just clean
 ```
+
+Design tokens: `app/globals.css` (forest `#163300`, lime `#9fe870`, fog
+`#e8ebe6`, Inter + Geist Mono). Contract/library context: `../FRONTEND.md`,
+`../Build.md`, `../P2C.md`.

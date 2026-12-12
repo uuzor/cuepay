@@ -1,13 +1,13 @@
-# Frontend component (Next.js + Mesh) — F0: landing page + wallet connect
+# Frontend component (Next.js + Mesh) — landing, workspace app, wallet wizard
 # Part of cuefinance. Standalone: exposes build/test/clean (see AGENTS.md
 # golden rule 4); not yet aggregated into the top-level just targets.
 
 _install:
-    @if [ ! -d node_modules ] || [ package.json -nt node_modules ]; then npm install --no-fund --no-audit --loglevel=error; fi
+    @if [ ! -d node_modules ] || [ package.json -nt node_modules ]; then pnpm install --frozen-lockfile; fi
 
-# Production build (also typechecks).
+# Production build (also typechecks the app code paths Next validates).
 build: _install
-    @npm run --silent build
+    @pnpm build
 
 # Smoke test: production build must succeed.
 test: build
@@ -15,7 +15,7 @@ test: build
 
 # Dev server (long-running; run directly, never aggregated).
 dev: _install
-    @npm run dev
+    @pnpm dev
 
 clean:
     @rm -rf node_modules .next
