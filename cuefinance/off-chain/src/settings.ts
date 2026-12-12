@@ -26,19 +26,31 @@ import {
   settingsTypedScript,
 } from "@contracts-library/meshjs";
 
-import { findSettingsUtxo, type GiftCardProvider, type SettingsRef } from "./contract.js";
+import { findSettingsUtxo, type ChainProvider, type SettingsRef } from "./contract.js";
+
+export type { SettingsRef };
+import {
+  adminFromSerialized,
+  nativeAdminAuthorizationParts,
+  nativeAdminCredential,
+  registerNativeAdminParts,
+  serializeNativeAdmin,
+  singletonNativeAdmin,
+  type NativeAdmin,
+  type SerializedNativeAdmin,
+} from "./native-admin.js";
 
 // Version note: @contracts-library/meshjs (package.json) ships the Settings
 // validator that the on-chain code reads through contracts-library-aiken
 // (../on-chain/aiken.toml). Bump the two together.
 //
 // The protocol's Settings instance, driven through @contracts-library/meshjs
-// (beta). It holds one value, `{ pause_protocol: Bool }`, that the gift card's
-// `redeem` validator reads. Changing it takes two transactions: `propose` writes
+// (beta). It holds one value, `{ pause_protocol: Bool }`, that cuefinance's own
+// validators (invoice escrow) read. Changing it takes two transactions: `propose` writes
 // the new value as pending, and `apply` makes it current once `applyDelay` ms
 // have passed since the proposal's validity window closed. The library gives
 // each transaction as Mesh `TxBuilder` parts; this module builds them, the same
-// way ./contract.ts builds the gift-card transactions.
+// way the team builders build their transactions.
 //
 // Like ./contract.ts, this module has no Node-only dependencies.
 
@@ -60,16 +72,30 @@ export async function chainTime(fetcher: IFetcher): Promise<number> {
 
 /**
  * Everything needed to re-derive a Settings instance: its one-shot seed UTxO,
- * the key that may propose and apply changes, and the apply delay. Persist it
- * (see `saveDeployment` in ./node.ts); gift cards are bound to it.
+ * the native M-of-N admin that may propose and apply changes, and the apply
+ * delay. Persist it (see `saveDeployment` in ./node.ts); escrow validators are
+ * bound to it. Phase 0: the auth credential is the native script hash —
+ * a single key never holds propose/apply authority (see ./native-admin.js).
+ * Legacy deployments with a bare `authKeyHash` are refused; relaunch.
  */
 export type SettingsDeployment = {
   seedUtxo: { txHash: string; outputIndex: number };
-  /** Payment key hash allowed to propose and apply changes. */
-  authKeyHash: string;
+  /** Native M-of-N admin (serialized) allowed to propose and apply changes. */
+  admin: SerializedNativeAdmin;
   /** Minimum ms between a proposal's validity window and its apply. */
   applyDelay: number;
 };
+
+/** The native admin of a deployment (rebuilt + hash-verified from storage). */
+export function settingsAdminOf(deployment: SettingsDeployment): NativeAdmin {
+  if (!deployment.admin) {
+    throw new Error(
+      "legacy key-admin Settings deployment (authKeyHash) refused: " +
+        "relaunch with a native M-of-N admin (`just settings-init`).",
+    );
+  }
+  return adminFromSerialized(deployment.admin);
+}
 
 /** The current value and any pending proposal. */
 export type SettingsState = {
@@ -79,7 +105,7 @@ export type SettingsState = {
 
 /** The contracts-library parameters of a deployment. */
 export function settingsParams(deployment: SettingsDeployment): SettingsParams {
-  const auth = { kind: "key", hash: deployment.authKeyHash } as const;
+  const auth = nativeAdminCredential(settingsAdminOf(deployment));
   return {
     seedUtxo: deployment.seedUtxo,
     proposeAuth: auth,
@@ -97,7 +123,7 @@ export function settingsScriptFor(deployment: SettingsDeployment) {
   return settingsTypedScript(settingsParams(deployment));
 }
 
-/** The settings NFT and address the gift card's `redeem` validator reads. */
+/** The settings NFT and address cuefinance validators read. */
 export function settingsRefFor(
   deployment: SettingsDeployment,
   networkId: number,
@@ -180,9 +206,9 @@ function paymentKeyHash(address: string): string {
 export type SettingsInput = {
   /**
    * Reads chain state (UTxOs, protocol parameters, cost models) and submits.
-   * Give the wallet the same provider object (see `GiftCardProvider`).
+   * Give the wallet the same provider object (see `ChainProvider`).
    */
-  provider: GiftCardProvider;
+  provider: ChainProvider;
   /** The wallet that pays, signs, and holds the key that may change Settings. */
   wallet: TxWallet;
   /**
@@ -194,38 +220,75 @@ export type SettingsInput = {
 };
 
 /**
- * Build the transaction that launches a new Settings instance owned by the
- * wallet's key: it spends a wallet UTxO as the one-shot seed, mints the settings
- * NFT and locks it with `{ pause_protocol: paused }`. Returns the built, UNSIGNED
- * transaction (`await built.sign()` then `await built.submit()`) and the
- * deployment to persist once it is submitted.
+ * Build the standalone transaction that registers a native admin's stake
+ * credential (its own tx — a withdraw-0 in the same tx as its registration
+ * certificate is refused phase-1, the account does not exist yet).
+ * Submit and confirm this BEFORE `launchSettings`. `admin` defaults to a
+ * 1-of-1 native script over the paying wallet's key; `signers` defaults
+ * to that key. Returns the built, UNSIGNED transaction + the admin used.
+ */
+export async function buildRegisterNativeAdminTx(
+  input: SettingsInput & { admin?: NativeAdmin; signers?: string[] },
+): Promise<{ built: BuiltTx; admin: NativeAdmin }> {
+  const builder = new TxBuilder({ network: input.network, provider: input.provider });
+  const { changeAddress } = await builder.readPayer(input.wallet);
+  const payerKeyHash = paymentKeyHash(changeAddress);
+  const admin = input.admin ?? singletonNativeAdmin(payerKeyHash);
+  const parts = registerNativeAdminParts(admin, input.signers ?? [payerKeyHash]);
+  const built = await builder.build(parts, { payer: input.wallet });
+  return { built, admin };
+}
+
+/**
+ * Build the transaction that launches a new Settings instance owned by a
+ * native M-of-N admin: it spends a wallet UTxO as the one-shot seed, mints
+ * the settings NFT and locks it with `{ pause_protocol: paused }`. The
+ * admin credential must already be registered (see
+ * `buildRegisterNativeAdminTx`). Returns the built, UNSIGNED transaction
+ * (`await built.sign()` then `await built.submit()` — for a multi-member
+ * admin, sign with those member wallets) and the deployment to persist
+ * once it is submitted.
+ *
+ * `admin` defaults to a 1-of-1 native script over the paying wallet's key
+ * (a lone founder or devnet throwaway). `signers` defaults to that key;
+ * a multi-member admin must list its member signers here.
  */
 export async function launchSettings(
-  input: SettingsInput & { applyDelay?: number; paused?: boolean },
+  input: SettingsInput & {
+    applyDelay?: number;
+    paused?: boolean;
+    admin?: NativeAdmin;
+    signers?: string[];
+  },
 ): Promise<{ built: BuiltTx; deployment: SettingsDeployment }> {
   const builder = new TxBuilder({ network: input.network, provider: input.provider });
   const { utxos, changeAddress } = await builder.readPayer(input.wallet);
   const seed = utxos[0];
   if (seed === undefined) throw new Error("No UTxOs found in wallet");
 
-  const authKeyHash = paymentKeyHash(changeAddress);
+  const payerKeyHash = paymentKeyHash(changeAddress);
+  const admin = input.admin ?? singletonNativeAdmin(payerKeyHash);
   const deployment: SettingsDeployment = {
     seedUtxo: { txHash: seed.txHash, outputIndex: seed.outputIndex },
-    authKeyHash,
+    admin: serializeNativeAdmin(admin),
     applyDelay: input.applyDelay ?? 0,
   };
 
-  const parts = launchParts({
-    script: settingsScriptFor(deployment),
-    seedUtxo: toMeshUtxo(seed),
-    datum: {
-      current: protocolSettingsData(input.paused ?? false),
-      next: null,
-      nextApply: null,
-    },
-    applyAuth: { kind: "key", hash: authKeyHash },
-    networkId: networkConfig(input.network).networkId === 1 ? 1 : 0,
-  });
+  const parts = [
+    ...launchParts({
+      script: settingsScriptFor(deployment),
+      seedUtxo: toMeshUtxo(seed),
+      datum: {
+        current: protocolSettingsData(input.paused ?? false),
+        next: null,
+        nextApply: null,
+      },
+      applyAuth: nativeAdminCredential(admin),
+      authorizer: { manual: true },
+      networkId: networkConfig(input.network).networkId === 1 ? 1 : 0,
+    }),
+    ...nativeAdminAuthorizationParts(admin, input.signers ?? [payerKeyHash]),
+  ];
   const built = await builder.build(parts, { payer: input.wallet });
   return { built, deployment };
 }
@@ -277,14 +340,19 @@ export class ProtocolSettings {
       applyDelay: this.deployment.applyDelay,
       ttlMs: PROPOSE_TTL_MS,
     };
-    const parts = proposeParts({
-      ...timing,
-      script: settingsScriptFor(this.deployment),
-      settingsUtxo: utxo,
-      datum,
-      newValue: protocolSettingsData(paused),
-      proposeAuth: { kind: "key", hash: this.deployment.authKeyHash },
-    });
+    const keyHash = paymentKeyHash(await this.input.wallet.getChangeAddress());
+    const parts = [
+      ...proposeParts({
+        ...timing,
+        script: settingsScriptFor(this.deployment),
+        settingsUtxo: utxo,
+        datum,
+        newValue: protocolSettingsData(paused),
+        proposeAuth: nativeAdminCredential(settingsAdminOf(this.deployment)),
+        authorizer: { manual: true },
+      }),
+      ...nativeAdminAuthorizationParts(settingsAdminOf(this.deployment), [keyHash]),
+    ];
     const built = await this.builder.build(parts, { payer: this.input.wallet });
     return { built, applyAfter: proposalTiming(timing).nextApply };
   }
@@ -297,13 +365,18 @@ export class ProtocolSettings {
   async apply(now?: number): Promise<BuiltTx> {
     const validFrom = now ?? (await chainTime(this.input.provider));
     const { utxo, datum } = await this.fetch();
-    const parts = applyParts({
-      script: settingsScriptFor(this.deployment),
-      settingsUtxo: utxo,
-      datum,
-      validFrom,
-      applyAuth: { kind: "key", hash: this.deployment.authKeyHash },
-    });
+    const keyHash = paymentKeyHash(await this.input.wallet.getChangeAddress());
+    const parts = [
+      ...applyParts({
+        script: settingsScriptFor(this.deployment),
+        settingsUtxo: utxo,
+        datum,
+        validFrom,
+        applyAuth: nativeAdminCredential(settingsAdminOf(this.deployment)),
+        authorizer: { manual: true },
+      }),
+      ...nativeAdminAuthorizationParts(settingsAdminOf(this.deployment), [keyHash]),
+    ];
     return this.builder.build(parts, { payer: this.input.wallet });
   }
 }

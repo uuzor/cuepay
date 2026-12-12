@@ -1,9 +1,9 @@
-import { getBundledValidators, hasBundledBlueprint } from "./contract.js";
+import { bundledBlueprint, hasBundledBlueprint } from "./contract.js";
 import {
-  createGiftCardContractFromEnv,
+  createSettingsFromEnv,
   createWalletFromEnv,
   DEPLOYMENT_FILE,
-  type GiftCardEnv,
+  type ChainEnv,
   loadDeployment,
   loadEnv,
   resolveNetwork,
@@ -12,19 +12,18 @@ import {
   waitForTx,
   waitUntil,
 } from "./node.js";
-import { launchSettings } from "./settings.js";
+import { buildRegisterNativeAdminTx, launchSettings } from "./settings.js";
 
-// Runnable entry point for `just dev` / `npm start` and the Settings and gift
-// card commands. It submits real transactions when the blueprint is bundled and
-// the required environment variables are present, and degrades to guidance
-// otherwise. The blueprint is bundled from ../blueprint/plutus.json before this
-// runs (the npm "pre" hooks call scripts/bundle-blueprint.mjs).
+// Runnable entry point for `just dev` / `npm start` and the protocol
+// Settings commands. It submits real transactions when the blueprint is
+// bundled and the required environment variables are present, and degrades
+// to guidance otherwise. The blueprint is bundled from
+// ../blueprint/plutus.json before this runs (the npm "pre" hooks call
+// scripts/bundle-blueprint.mjs).
 //
 //   npm start                                 # status: blueprint + env + settings
-//   npx tsx src/cli.ts settings-init [delayMs] # launch the Settings instance
+//   npx tsx src/cli.ts settings-init [delayMs] # launch the protocol Settings instance
 //   npx tsx src/cli.ts pause | unpause         # propose + apply the pause flag
-//   npx tsx src/cli.ts create <name> <lovelace>
-//   npx tsx src/cli.ts redeem <createTxHash>
 
 async function printStatus(): Promise<void> {
   if (!hasBundledBlueprint()) {
@@ -35,10 +34,10 @@ async function printStatus(): Promise<void> {
     return;
   }
 
-  const { giftCard, redeem } = getBundledValidators();
-  console.log("Bundled on-chain blueprint:");
-  console.log(`  gift_card (mint):  ${giftCard.length} hex chars`);
-  console.log(`  redeem    (spend): ${redeem.length} hex chars`);
+  console.log("Bundled on-chain blueprint validators:");
+  for (const v of bundledBlueprint!.validators) {
+    console.log(`  ${v.title}:  ${v.compiledCode.length} hex chars`);
+  }
   console.log("");
 
   const env = loadEnv();
@@ -54,7 +53,7 @@ async function printStatus(): Promise<void> {
     console.log("  npx tsx src/cli.ts settings-init");
     return;
   }
-  const { settings } = await createGiftCardContractFromEnv({ env: env.env, deployment });
+  const { settings } = await createSettingsFromEnv({ env: env.env, deployment });
   try {
     const state = await settings.read();
     console.log(`Settings: pause_protocol = ${state.paused}`);
@@ -67,7 +66,7 @@ async function printStatus(): Promise<void> {
   }
 }
 
-function requireEnv(): GiftCardEnv {
+function requireEnv(): ChainEnv {
   if (!hasBundledBlueprint()) {
     throw new Error(
       "No blueprint bundled. Build on-chain first: " +
@@ -93,7 +92,7 @@ async function connect() {
         "npx tsx src/cli.ts settings-init",
     );
   }
-  return createGiftCardContractFromEnv({ env, deployment });
+  return createSettingsFromEnv({ env, deployment });
 }
 
 async function settingsInit(applyDelay: number): Promise<void> {
@@ -107,11 +106,21 @@ async function settingsInit(applyDelay: number): Promise<void> {
     console.log(`Funded ${address.slice(0, 20)}… from the devnet faucet.`);
   }
 
+  const network = await resolveNetwork(env, provider);
+  // Phase 0: the native admin credential must be registered in its own tx
+  // before any withdraw-0 can authorize the Settings launch.
+  const registration = await buildRegisterNativeAdminTx({ provider, wallet, network });
+  await registration.built.sign();
+  await registration.built.submit();
+  await waitForTx(provider, registration.built.txHash, address);
+  console.log("Native admin credential registered.");
+
   const { built, deployment } = await launchSettings({
     provider,
     wallet,
-    network: await resolveNetwork(env, provider),
+    network,
     applyDelay,
+    admin: registration.admin,
   });
   await built.sign();
   await built.submit();
@@ -120,8 +129,12 @@ async function settingsInit(applyDelay: number): Promise<void> {
   saveDeployment(deployment);
 
   console.log("Settings launched with pause_protocol = false.");
+  console.log(
+    `  admin: native script ${deployment.admin.hash.slice(0, 16)}… ` +
+      `(${deployment.admin.threshold}-of-${deployment.admin.members.length})`,
+  );
   console.log(`  tx: ${txHash}`);
-  console.log(`  saved to ${DEPLOYMENT_FILE}; gift cards are bound to it.`);
+  console.log(`  saved to ${DEPLOYMENT_FILE}; escrow validators are bound to it.`);
 }
 
 async function setPaused(paused: boolean): Promise<void> {
@@ -162,45 +175,6 @@ async function setPaused(paused: boolean): Promise<void> {
   console.log(`  tx: ${applyTx}`);
 }
 
-async function create(tokenName: string, lovelace: string): Promise<void> {
-  const { contract, wallet, provider } = await connect();
-
-  const address = await wallet.getChangeAddress();
-  const topped = await topupOnDevnet(provider, address, "10000"); // 10,000 ADA
-  if (topped) console.log(`Funded ${address.slice(0, 20)}… from the devnet faucet.`);
-
-  const built = await contract.createGiftCard(tokenName, { lovelace: BigInt(lovelace) });
-  await built.sign(); // the wallet signs
-  await built.submit();
-  const { txHash } = built;
-  await waitForTx(provider, txHash, address);
-
-  console.log(`Gift card "${tokenName}" created.`);
-  console.log(`  tx: ${txHash}`);
-  console.log("Redeem it with:");
-  console.log(`  npx tsx src/cli.ts redeem ${txHash}`);
-}
-
-async function redeem(createTxHash: string): Promise<void> {
-  const { contract, provider, wallet } = await connect();
-
-  const giftCardUtxo = await contract.getGiftCardUtxo(createTxHash);
-  if (giftCardUtxo === undefined) {
-    throw new Error(
-      `No gift-card UTxO (output with an inline datum) found in tx ${createTxHash}.`,
-    );
-  }
-
-  const built = await contract.redeemGiftCard(giftCardUtxo);
-  await built.sign();
-  await built.submit();
-  const { txHash } = built;
-  await waitForTx(provider, txHash, await wallet.getChangeAddress());
-
-  console.log("Gift card redeemed; assets released to your wallet.");
-  console.log(`  tx: ${txHash}`);
-}
-
 async function main(): Promise<void> {
   const [command, ...args] = process.argv.slice(2);
 
@@ -223,22 +197,9 @@ async function main(): Promise<void> {
     case "unpause":
       await setPaused(false);
       break;
-    case "create":
-      if (args.length < 2) {
-        throw new Error("usage: create <tokenName> <lovelace>");
-      }
-      await create(args[0]!, args[1]!);
-      break;
-    case "redeem":
-      if (args.length < 1) {
-        throw new Error("usage: redeem <createTxHash>");
-      }
-      await redeem(args[0]!);
-      break;
     default:
       throw new Error(
-        `Unknown command "${command}". ` +
-          "Use: status | settings-init | pause | unpause | create | redeem",
+        `Unknown command "${command}". Use: status | settings-init | pause | unpause`,
       );
   }
 }
