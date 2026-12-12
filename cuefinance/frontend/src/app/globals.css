@@ -1,37 +1,39 @@
 @import "tailwindcss";
 
-/* Design tokens:cuefinance frontend.
-   Extracted from the root HTML design mockups (Board/auth/balance/charts/
-   send/settings/transfer): --aip-* light set, --bc-* dark set, --tch-* chart
-   set. Font across all mockups: Inter. */
+/* Design tokens — Prava-inspired redesign (prava.space pattern analysis):
+   warm paper surfaces, near-black ink, teal accent, serif display type
+   (IBM Plex Serif), mono labels (IBM Plex Mono), Inter body. Layout and
+   typography patterns only; all copy/content is cuefinance's own.
+   Previous mockup neutrals (ink #161616 family) converge into the same
+   near-black ink scale, so existing cue-* utilities restyle automatically. */
 @theme {
   --font-sans: var(--font-inter), ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-serif: var(--font-plex-serif), Georgia, "Times New Roman", serif;
+  --font-mono: var(--font-plex-mono), ui-monospace, SFMono-Regular, monospace;
 
-  /* light set (--aip-*) */
-  --color-cue-ink: #161616;
-  --color-cue-text: #2a2a2a;
-  --color-cue-muted: #8d8d86;
-  --color-cue-faint: #a3a39c;
-  --color-cue-line: #ececea;
-  --color-cue-soft: #f4f4f2;
+  /* warm neutrals */
+  --color-cue-ink: #171717;
+  --color-cue-text: #262626;
+  --color-cue-muted: #6c6e74;
+  --color-cue-faint: #9c9c9c;
+  --color-cue-line: #e4e4e4;
+  --color-cue-soft: #faf9f7;
   --color-cue-card: #ffffff;
-  --color-cue-pill: #2b2b2b;
+  --color-cue-pill: #171717;
 
-  /* accents (--bc-*, --tch-*) */
+  /* accents (Prava teal + status) */
+  --color-cue-teal: #0d9488;
+  --color-cue-teal-soft: #439288;
   --color-cue-up: #16a34a;
   --color-cue-down: #e5484d;
   --color-cue-blue: #0a7cff;
 
-  /* send-screen navy (--ss-*) */
-  --color-cue-navy: #05061a;
-  --color-cue-navy-ink: #4b5cff;
-
-  /* dark surfaces (--bc-*) */
-  --color-cue-night: #212121;
-  --color-cue-night-card: #000000;
-  --color-cue-night-surface: #1c1c1f;
-  --color-cue-night-hover: #26262a;
-  --color-cue-night-sub: #7d7d82;
+  /* dark sections */
+  --color-cue-night: #050505;
+  --color-cue-night-card: #0d0d0d;
+  --color-cue-night-surface: #121212;
+  --color-cue-night-hover: #1a1a1a;
+  --color-cue-night-sub: #9c9c9c;
 
   --shadow-card: 0 10px 40px rgba(0, 0, 0, 0.03);
 }
@@ -41,24 +43,13 @@ html {
 }
 
 body {
-  background-color: #e6ebe2;
+  background-color: #fffdfa;
   color: var(--color-cue-text);
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
 }
 
-/* Board mockup page background (--aip-bg) */
+/* flat warm paper (replaces prior sage gradient) */
 .cue-bg {
-  background:
-    radial-gradient(120% 90% at 85% 100%, #cfe0c2 0%, transparent 60%),
-    radial-gradient(90% 70% at 10% 0%, #f4f6f1 0%, transparent 70%),
-    #e6ebe2;
-}
-
-/* Send-screen conic halo (--ss-conic / --ss-halo), softened for section use */
-.cue-navy-glow {
-  background:
-    radial-gradient(80% 120% at 50% 0%, rgba(124, 140, 255, 0.35) 0%, transparent 55%),
-    radial-gradient(60% 90% at 90% 110%, rgba(70, 95, 255, 0.25) 0%, transparent 60%),
-    #05061a;
+  background: #fffdfa;
 }
