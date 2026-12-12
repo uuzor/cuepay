@@ -162,7 +162,7 @@ All of the following were run and green at the time of writing:
 
 | Suite | Result |
 |---|---|
-| `aiken check` (on-chain unit tests) | **32 checks, 0 errors/warnings** |
+| `aiken check` (on-chain unit tests) | **34 checks, 0 errors/warnings** |
 | Off-chain unit tests (`npm test`, offline) | **46 passed** (7 files; devnet suites self-skip without `INDEXER_URL`) |
 | Typecheck + library build (`tsc`) | clean |
 | Devnet integration — P0 native admin (`native-admin.integration.test.ts`) | **8/8** (unregistered-credential refusal, registration, settings launch, mint, 1-sig Close refused, quorum update, propose→apply, quorum close) |
@@ -173,7 +173,7 @@ All of the following were run and green at the time of writing:
 | Devnet — Phase 2 approval (`approval-policy.integration.test.ts`) | **5/5** (below-tier, missing-checker refusal, all-checkers pass, native-token tier refuse/pass) |
 | Devnet — Phase 2 escrow (`invoice-escrow.integration.test.ts`) | **3/3** (lock/claim/deposit, post-expiry refund, post-expiry claim refused) |
 | Devnet — P2c team_admin (`team-admin.integration.test.ts`) | **6/6** (mint/update, live rotation, new-quorum spend/update, removed member refused, Close threshold-only refused then 3-of-3 close) |
-| Devnet — P2c settings_admin (`settings-admin.integration.test.ts`, branch) | **5/5** (plutus-governed settings launch by declared genesis quorum, wallet mint/fund, self-rotation propose→apply with no native quorum, rotated-config spend, settings Close at close_threshold only) |
+| Devnet — P2c settings_admin (`settings-admin.integration.test.ts`, branch) | **6/6** (plutus-governed settings launch by declared genesis quorum, fake-reference substitution rejected, wallet mint/fund, self-rotation propose→apply with no native quorum, rotated-config spend, settings Close at close_threshold only) |
 
 Build/run commands (verified path — npm/Aiken directly):
 
@@ -199,6 +199,7 @@ unit tests per finding, full devnet re-verification after fixes
 
 | # | Severity | Finding | Disposition |
 |---|---|---|---|
+| 0 | **Critical — fixed (branch)** | `settings_admin` read the live `WalletConfig` from the **first reference input carrying a "settings"-named asset (any policy)**. An attacker minting a fake settings token (own policy) whose datum claimed `{members:[attacker], threshold:1}` could attach it as a reference input to a propose/apply rotation of the *genuine* instance, pass the quorum check as sole signer, rewrite the config to themselves, and drain the wallet. **Demonstrated live pre-fix: 96.54% of wallet lovelace extracted** (97,995,221 / 101,500,000) with only the attacker's signature. | Fixed: config is read **only** from the subject Settings UTxO itself (spent input, strict NFT match by derived subject policy; creation output at launch). Reference inputs are never trusted for config. Regression: Aiken `fake_reference_config_cannot_authorize_propose`, devnet `rejects fake-reference config substitution`. Post-fix exploit probe: blocked at propose, **0% extracted**. Lesson: any config lookup must be bound to the subject UTxO/policy, never to caller-supplied reference inputs matched by name. |
 | 1 | **High — fixed** | `team_admin` classified actions by asset *name* netted across all minting policies: burning the real NFT (−1) while minting +1 of a same-name decoy token (attacker policy) netted to 0, reclassifying **Close as Update** and dodging `close_threshold` (drain at the ordinary threshold). | Fixed: subject wallet policy derived from the wallet input/output itself; mint quantity checked **per that policy**; multi-policy ambiguity fails closed. Tests: `close_cannot_be_masked_by_decoy_mint_netting`, `close_with_decoy_input_fails_closed`. |
 | 2 | Low — fixed | `invoice_escrow` accepted degenerate payer-controlled datums (`amount ≤ 0` makes release checks vacuous). | Fixed: spends require `datum.amount > 0`. Test: `zero_amount_datum_fails`. |
 | 3 | Low — fixed | Script-address payer could never refund (refund required a key signature a script can't produce) — funds locked forever post-expiry. | Fixed: script-payer refunds need no signature but must still release the full amount **to the payer script address**. Tests: `script_payer_refund_needs_no_signature`, `..._to_wrong_address_fails`. |

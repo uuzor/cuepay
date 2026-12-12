@@ -22,10 +22,13 @@ use helpers.{mock_output_reference}
 // policy id is derived from this script's hash at deployment (settings
 // script params embed this credential), so parameterizing by it would be a
 // hash cycle. The subject is therefore identified by the settings token
-// name (the library's fixed "settings") and the config is read from the
-// settings UTxO in the tx — reference input if present, else the spent
-// input (propose/apply/close), else the creation output (launch/Mint,
-// where the declared genesis config is what signers must satisfy).
+// name (the library's fixed "settings") and the config is read ONLY from
+// the subject Settings UTxO itself, strictly matched by the derived
+// subject policy — the spent input (propose/apply/close) or the creation
+// output (launch/Mint, where the declared genesis config is what signers
+// must satisfy). Reference inputs are never trusted for the config: a
+// caller-supplied fake "settings" token there previously substituted an
+// attacker config (96.5% extraction demonstrated on devnet pre-fix).
 //
 // Classification is per-policy (derived from the subject input/output), as
 // in team_admin after the security review: decoy same-name mints cannot
@@ -47,10 +50,6 @@ fn token_policies(value: Assets, name: ByteArray) -> List<PolicyId> {
   )
 }
 
-fn has_settings_token(value: Assets) -> Bool {
-  !list.is_empty(token_policies(value, settings_token_name))
-}
-
 fn config_from_output(output: Output) -> WalletConfig {
   expect InlineDatum(raw) = output.datum
   expect datum: settings_types.SettingsDatum = raw
@@ -58,41 +57,37 @@ fn config_from_output(output: Output) -> WalletConfig {
   config
 }
 
-/// The live WalletConfig for this tx: from a settings reference input if
-/// present, else from the spent settings input, else from the creation
-/// output (launch). Fails if no settings UTxO is present in any role.
-fn live_config(tx: Transaction) -> WalletConfig {
-  let from_ref = list.find(
-    tx.reference_inputs,
-    fn(input) { has_settings_token(input.output.value) },
-  )
-  let from_in = list.find(
+/// The live config, read ONLY from the subject Settings UTxO itself under
+/// `subject_policy` (strict NFT match): the spent input for
+/// propose/apply/close, the creation output for launch. Reference inputs
+/// are deliberately NOT consulted: they are caller-supplied and matched by
+/// asset name alone would let a fake "settings" token (any policy) smuggle
+/// an attacker config into the quorum check (pre-fix exploit extracted
+/// 96.5% of a wallet; see Build.md security review).
+fn config_from_subject_input(tx: Transaction, subject_policy: PolicyId) -> WalletConfig {
+  let found = list.find(
     tx.inputs,
-    fn(input) { has_settings_token(input.output.value) },
+    fn(input) {
+      assets.has_nft_strict(input.output.value, subject_policy, settings_token_name)
+    },
   )
-  let from_out = list.find(
-    tx.outputs,
-    fn(output) { has_settings_token(output.value) },
-  )
-  when from_ref is {
-    Some(input) -> config_from_output(output_of(input))
-    None -> when from_in is {
-      Some(input) -> config_from_output(output_of(input))
-      None -> when from_out is {
-        Some(output) -> config_from_output(output)
-        None -> fail
-      }
-    }
-  }
+  expect Some(input) = found
+  config_from_output(input.output)
 }
 
-fn output_of(input: Input) -> Output {
-  input.output
+fn config_from_subject_output(tx: Transaction, subject_policy: PolicyId) -> WalletConfig {
+  let found = list.find(
+    tx.outputs,
+    fn(output) {
+      assets.has_nft_strict(output.value, subject_policy, settings_token_name)
+    },
+  )
+  expect Some(output) = found
+  config_from_output(output)
 }
 
 validator settings_admin(close_threshold: Int) {
   withdraw(_redeemer: Data, _own_credential: Credential, tx: Transaction) {
-    let config = live_config(tx)
     let in_policies = list.unique(
       list.flat_map(
         tx.inputs,
@@ -107,6 +102,7 @@ validator settings_admin(close_threshold: Int) {
     )
     when in_policies is {
       [subject_policy] -> {
+        let config = config_from_subject_input(tx, subject_policy)
         let minted = quantity_of(tx.mint, subject_policy, settings_token_name)
         if minted == -1 {
           // Close the settings instance: stricter quorum.
@@ -125,13 +121,15 @@ validator settings_admin(close_threshold: Int) {
       [] -> when out_policies is {
         // Launch/Mint: creation output under a fresh policy, minted +1,
         // config declared in that output's datum.
-        [subject_policy] ->
+        [subject_policy] -> {
+          let config = config_from_subject_output(tx, subject_policy)
           quantity_of(tx.mint, subject_policy, settings_token_name) == 1
             && members_signed(
               config.members,
               config.threshold,
               tx.extra_signatories,
             )
+        }
         _ -> False
       }
       _ -> False
@@ -237,6 +235,55 @@ test close_with_threshold_only_fails() fail {
     inputs: [settings_input([member_a, member_b, member_c], 2)],
     outputs: [],
     mint: assets.from_asset(subject_policy, settings_token_name, -1),
+    extra_signatories: [member_a, member_b],
+  }
+  run_withdraw(tx)
+}
+
+fn fake_ref_input() -> Input {
+  let decoy_policy = #"2222222222222222222222222222222222222222222222222222"
+  let value =
+    assets.from_asset(decoy_policy, settings_token_name, 1)
+      |> assets.add(assets.ada_policy_id, assets.ada_asset_name, 2_000_000)
+  Input {
+    output_reference: mock_output_reference(7),
+    output: Output {
+      address: address.from_script(decoy_policy),
+      value,
+      datum: InlineDatum(
+        settings_types.SettingsDatum {
+          current: WalletConfig { members: [stranger], threshold: 1 },
+          next: None,
+          next_apply: None,
+        },
+      ),
+      reference_script: None,
+    },
+  }
+}
+
+test fake_reference_config_cannot_authorize_propose() fail {
+  // Regression (96.5% extraction pre-fix): a caller-supplied reference
+  // input carrying a fake "settings" token with an attacker config must
+  // NOT satisfy the quorum — the genuine spent settings UTxO is the only
+  // config source, and the stranger is not in it.
+  let tx = Transaction {
+    ..placeholder,
+    inputs: [settings_input([member_a, member_b, member_c], 2)],
+    outputs: [settings_output([member_a, member_b, member_c], 2)],
+    reference_inputs: [fake_ref_input()],
+    extra_signatories: [stranger],
+  }
+  run_withdraw(tx)
+}
+
+test genuine_quorum_still_passes_with_fake_ref_present() {
+  // The genuine quorum is unaffected by an irrelevant fake reference.
+  let tx = Transaction {
+    ..placeholder,
+    inputs: [settings_input([member_a, member_b, member_c], 2)],
+    outputs: [settings_output([member_a, member_b, member_c], 2)],
+    reference_inputs: [fake_ref_input()],
     extra_signatories: [member_a, member_b],
   }
   run_withdraw(tx)

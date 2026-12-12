@@ -3,7 +3,10 @@ import { existsSync } from "node:fs";
 import { config as loadDotenv } from "dotenv";
 import {
   closeParts as settingsCloseParts,
+  proposeParts as settingsProposeParts,
+  settingsDatumToData,
   SETTINGS_TOKEN_NAME,
+  walletConfigToData,
   walletDepositParts,
   walletSpendParts,
 } from "@contracts-library/meshjs";
@@ -11,10 +14,14 @@ import {
   deserializeAddress,
   guard,
   MeshWallet,
+  mint,
   output,
+  referenceInput,
+  resolveNativeScriptHash,
   TxBuilder,
   YaciProvider,
   type BuiltTx,
+  type NativeScript,
   type UTxO,
 } from "@meshsdk/core";
 import { beforeAll, describe, expect, it } from "vitest";
@@ -103,9 +110,10 @@ describe.skipIf(!canRun)("P2c settings_admin (plutus-governed settings) on a Yac
   const s: {
     provider: YaciProvider;
     builder: TxBuilder;
-    wA: MeshWallet; wB: MeshWallet; wC: MeshWallet; wD: MeshWallet;
-    kA: string; kB: string; kC: string; kD: string;
+    wA: MeshWallet; wB: MeshWallet; wC: MeshWallet; wD: MeshWallet; wX: MeshWallet;
+    kA: string; kB: string; kC: string; kD: string; kX: string;
     addrA: string;
+    addrX: string;
     payee: string;
     settingsDep: PlutusSettingsDeployment;
     settingsUtxo: UTxO;
@@ -201,18 +209,22 @@ describe.skipIf(!canRun)("P2c settings_admin (plutus-governed settings) on a Yac
     const c = brewedWallet(s.provider);
     const d = brewedWallet(s.provider);
     const payee = brewedWallet(s.provider);
-    s.wA = a.wallet; s.wB = b.wallet; s.wC = c.wallet; s.wD = d.wallet;
-    await Promise.all([s.wA.init(), s.wB.init(), s.wC.init(), s.wD.init(), payee.wallet.init()]);
+    const x = brewedWallet(s.provider);
+    s.wA = a.wallet; s.wB = b.wallet; s.wC = c.wallet; s.wD = d.wallet; s.wX = x.wallet;
+    await Promise.all([s.wA.init(), s.wB.init(), s.wC.init(), s.wD.init(), payee.wallet.init(), s.wX.init()]);
     s.kA = await keyHashOf(s.wA);
     s.kB = await keyHashOf(s.wB);
     s.kC = await keyHashOf(s.wC);
     s.kD = await keyHashOf(s.wD);
+    s.kX = await keyHashOf(s.wX);
     s.addrA = await s.wA.getChangeAddress();
+    s.addrX = await s.wX.getChangeAddress();
     s.payee = await payee.wallet.getChangeAddress();
     await topupUntil(s.addrA, 10_000, 3);
     for (const w of [s.wB, s.wC, s.wD]) {
       await topupUntil(await w.getChangeAddress(), 100, 1);
     }
+    await topupUntil(s.addrX, 10, 1);
     const network = await resolveNetwork(
       {
         network: "preview",
@@ -250,6 +262,71 @@ describe.skipIf(!canRun)("P2c settings_admin (plutus-governed settings) on a Yac
     s.settingsUtxo = await fetchSettingsUtxo();
     const decoded = decodeTeamSettingsUtxo(s.settingsUtxo);
     expect([...decoded.config.members].sort()).toEqual([...s.configOld.members].sort());
+  }, TIMEOUT);
+
+  it("rejects fake-reference config substitution (regression: 96.5% extraction pre-fix)", async () => {
+    // Attacker mints their own "settings"-named token whose datum claims
+    // config {members:[attacker], threshold:1}, then attaches it as a
+    // reference input to a propose rotating the GENUINE instance to the
+    // attacker config. Pre-fix, settings_admin read the config from the
+    // reference input (name-matched, any policy) and accepted the
+    // attacker's lone signature — full wallet drain followed. Post-fix the
+    // config comes only from the spent subject Settings UTxO.
+    const fakeScript: NativeScript = { type: "sig", keyHash: s.kX };
+    const fakePolicy = resolveNativeScriptHash(fakeScript);
+    const fakeUnit = fakePolicy + SETTINGS_TOKEN_NAME;
+    const fakeDatum = settingsDatumToData({
+      current: walletConfigToData({ members: [s.kX], threshold: 1 }),
+      next: null,
+      nextApply: null,
+    });
+    const fakeBuilt = await s.builder.build(
+      [
+        mint.native({ script: fakeScript, assets: { [SETTINGS_TOKEN_NAME]: 1n } }),
+        output({
+          address: s.addrX,
+          value: { lovelace: 2n * ADA, [fakeUnit]: 1n },
+          datum: { type: "inline", data: fakeDatum },
+        }),
+      ],
+      { payer: s.wX },
+    );
+    await fakeBuilt.sign({ signers: [s.wX] });
+    await fakeBuilt.submit();
+    await waitForTx(s.provider, fakeBuilt.txHash, s.addrX);
+    const fakeTx = fakeBuilt.txHash;
+    const fakeUtxo = (await s.provider.fetchUTxOs(fakeTx)).find(
+      (u) => u.output.address === s.addrX && u.output.amount.some((a) => a.unit === fakeUnit),
+    );
+    expect(fakeUtxo).toBeDefined();
+
+    const decoded = decodeTeamSettingsUtxo(s.settingsUtxo);
+    const adminScript = settingsAdminScript(3);
+    const attempt = async () => {
+      const parts = [
+        ...settingsProposeParts({
+          validFrom: await chainTime(s.provider),
+          applyDelay: s.settingsDep.applyDelay,
+          ttlMs: 3_000,
+          script: plutusSettingsScript(s.settingsDep),
+          settingsUtxo: s.settingsUtxo,
+          datum: decoded.datum,
+          newValue: walletConfigToData({ members: [s.kX], threshold: 1 }),
+          proposeAuth: { kind: "script", hash: s.settingsDep.adminHash },
+          authorizer: { scriptCbor: adminScript.code },
+        }),
+        referenceInput({ utxo: fakeUtxo! }),
+        guard.pubKey({ keyHash: s.kX }),
+      ];
+      const built = await s.builder.build(parts, { payer: s.wX });
+      await built.sign({ signers: [s.wX] });
+      await built.submit();
+      return built.txHash;
+    };
+    await expect(attempt()).rejects.toThrow();
+    // Genuine config is untouched.
+    const after = decodeTeamSettingsUtxo(await fetchSettingsUtxo());
+    expect([...after.config.members].sort()).toEqual([...s.configOld.members].sort());
   }, TIMEOUT);
 
   it("mints + funds a plutus-admin wallet on this settings instance", async () => {
