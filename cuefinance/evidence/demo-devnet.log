@@ -1,0 +1,51 @@
+
+=== STEP 1/6 (F0) Identity — members, client, employees ===
+  A (admin/maker)     d7cc04bbe071…
+  B (finance mgr)     1d6575512522…
+  C (approver)        17140f456404…
+  D (rotation member) 99638c716d07…
+  client              addr_test1qrfkhga8f7jkhp…
+  employees           5 wallets
+  ✓ wallets initialized + funded from devnet faucet
+
+=== STEP 2/6 (F1) Team + payroll wallet (native admin) ===
+  ✓ team settings launched (policy b4ea69feeb6f…)
+  ✓ payroll wallet minted at addr_test1wp4q8qajfg43r9490d… funded 1000 ADA (period+allowlist+feecap spenders)
+
+=== STEP 3/6 (F2) Payment request → approvals → signed spend ===
+  ✓ bill approved by B+C (maker A cannot self-approve)
+  ✓ batch selection picked the approved bill
+  ✓ 10 ADA paid to employee 1 (tx 69e22eeabd8c…)
+
+=== STEP 4/6 (F3) Payroll run — 5 employees, one batch tx, re-run no-op ===
+  ✓ payroll selection: 5 lines (skipped 1)
+  chunk plan: 5 payouts
+  ✓ payroll batch paid (tx a4492e371088…)
+  ✓ re-running selection after execution is a no-op (exactly-once)
+
+=== STEP 5/6 (F4) Invoice issued → escrow locked → claimed → deposited ===
+  ✓ protocol settings launched (pause gate for escrow)
+  invoice inv-demo-1 issued, docHash cae8944df0433d16…
+  ✓ client locked 25 ADA escrow (tx 55570e68e5ee…)
+  ✓ member A claimed escrow to release address
+  ✓ claimed proceeds deposited into payroll wallet (+25000000 lovelace)
+
+=== STEP 6/6 (F5) Plutus rotation — settings_admin self-rotation + close thresholds ===
+  ✓ plutus-governed settings launched (genesis A,B,D)
+  ✓ plutus wallet minted + funded 50 ADA
+  ✓ settings rotated live by its own quorum (D out, C in)
+  ✓ removed member D spend refused on-chain
+  ✓ new-quorum spend [A,C] succeeded
+  ✓ plutus wallet closed at close_threshold (3-of-3), NFT burned
+
+=== DEMO SUMMARY ===
+  payroll wallet balance: 993000000 lovelace
+  employee 1 balance:    16000000 lovelace
+  employee 2 balance:    5000000 lovelace
+  employee 3 balance:    5000000 lovelace
+  employee 4 balance:    5000000 lovelace
+  employee 5 balance:    5000000 lovelace
+  invoice inv-demo-1: escrow claimed + deposited (settlementSource=deposit path in P1c tests)
+  plutus wallet: closed; plutus settings rotated live (D→C)
+
+DEMO COMPLETE — all six steps (F0–F5) passed on devnet.

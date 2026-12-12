@@ -53,6 +53,15 @@ just build
 just test
 ```
 
+Core demo — the six frontend steps (F0–F5) as one scripted end-to-end
+scenario on devnet (identity → team/wallet → request approvals → payroll
+batch → invoice escrow → plutus rotation/close):
+
+```bash
+INDEXER_URL=http://localhost:8080/api/v1/ YACI_ADMIN_URL=http://localhost:10000 \
+  npx tsx scripts/demo.mts   # from off-chain/; last run: evidence/demo-devnet.log
+```
+
 Devnet integration suites self-skip without a devnet. With one running
 (`just -f devnet/Justfile dev`, or `yaci-devkit up --enable-yaci-store`):
 
