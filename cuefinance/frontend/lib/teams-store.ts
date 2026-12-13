@@ -11,6 +11,7 @@
 import {
   collection,
   doc,
+  getDoc,
   getDocs,
   query,
   setDoc,
@@ -22,6 +23,30 @@ import { isValidRegistryEntry, type RegistryEntry } from "./deployments-store";
 import { currentWalletKeyHash } from "./wallet-auth";
 
 const TEAMS = "teams";
+
+/**
+ * Canonical memberKeyHashes from the Firestore team doc (parent), falling
+ * back to the local entry's list. Subcollection creates/mirror writes must
+ * use the parent's exact list or rules deny them (F4 review #8).
+ */
+export async function fetchTeamMemberKeyHashes(
+  walletHash: string,
+  fallback: string[],
+): Promise<string[]> {
+  if (!firebaseConfigured()) return fallback;
+  try {
+    const snap = await getDoc(doc(clientDb(), TEAMS, walletHash));
+    const list = snap.exists()
+      ? (snap.data() as { memberKeyHashes?: unknown }).memberKeyHashes
+      : undefined;
+    if (Array.isArray(list) && list.every((x) => typeof x === "string")) {
+      return list as string[];
+    }
+  } catch {
+    // fall through to local copy
+  }
+  return fallback;
+}
 
 function memberKeyHashesOf(entry: RegistryEntry): string[] {
   return entry.members

@@ -20,7 +20,9 @@ import {
   migrationTransferParts,
   mintTeamWalletParts,
   payrollWalletPolicy,
+  periodBucket,
   registerNativeAdminParts,
+  WEEK_MS,
   teamSettingsDeployment,
   teamSettingsRefFor,
   teamWalletAddress,
@@ -69,7 +71,7 @@ interface RotStep {
 export default function RotatePage() {
   const router = useRouter();
   const entries = useRegistry();
-  const { team } = useSelectedTeam(entries);
+  const { team, selectTeam } = useSelectedTeam(entries);
   const [rows, setRows] = useState<MemberRow[]>([]);
   const [threshold, setThreshold] = useState(2);
   const [wallets, setWallets] = useState<{ id: string; name: string }[]>([]);
@@ -87,6 +89,8 @@ export default function RotatePage() {
   const [newSettingsDep, setNewSettingsDep] = useState<TeamSettingsDeployment | null>(null);
   const [newWalletDep, setNewWalletDep] = useState<TeamWalletDeployment | null>(null);
   const creatorBwRef = useRef<BrowserWallet | null>(null);
+  const lastSignerBwRef = useRef<BrowserWallet | null>(null);
+  const [payerKH, setPayerKH] = useState<string | null>(null);
 
   useEffect(() => {
     setWallets(BrowserWallet.getInstalledWallets());
@@ -98,6 +102,70 @@ export default function RotatePage() {
       setThreshold(team.threshold);
     }
   }, [team, rows.length]);
+
+  // Persist rotation session so a reload/crash doesn't orphan a deployed
+  // generation (F5 review #6).
+  const SESSION_KEY = "cuefinance-rotation-session-v1";
+  useEffect(() => {
+    if (!started || !team) return;
+    try {
+      sessionStorage.setItem(
+        SESSION_KEY,
+        JSON.stringify({
+          teamWalletHash: team.walletHash,
+          rows,
+          threshold,
+          stepIdx,
+          currentTx,
+          signedBy,
+          newAdmin,
+          newSettingsDep,
+          newWalletDep,
+          payerKH,
+          done,
+        }),
+      );
+    } catch {
+      // storage unavailable — session stays in memory
+    }
+  }, [started, team, rows, threshold, stepIdx, currentTx, signedBy, newAdmin, newSettingsDep, newWalletDep, payerKH, done]);
+
+  useEffect(() => {
+    if (!team || rows.length > 0) return;
+    try {
+      const raw = sessionStorage.getItem(SESSION_KEY);
+      if (!raw) return;
+      const sess = JSON.parse(raw) as {
+        teamWalletHash?: string;
+        rows?: MemberRow[];
+        threshold?: number;
+        stepIdx?: number;
+        currentTx?: string | null;
+        signedBy?: string[];
+        newAdmin?: NativeAdmin | null;
+        newSettingsDep?: TeamSettingsDeployment | null;
+        newWalletDep?: TeamWalletDeployment | null;
+        payerKH?: string | null;
+        done?: boolean;
+      };
+      if (sess.teamWalletHash !== team.walletHash || !sess.rows?.length) return;
+      setRows(sess.rows);
+      setThreshold(sess.threshold ?? team.threshold);
+      setStepIdx(sess.stepIdx ?? 0);
+      setCurrentTx(sess.currentTx ?? null);
+      setSignedBy(sess.signedBy ?? []);
+      setNewAdmin(sess.newAdmin ?? null);
+      setNewSettingsDep(sess.newSettingsDep ?? null);
+      setNewWalletDep(sess.newWalletDep ?? null);
+      setPayerKH(sess.payerKH ?? null);
+      setDone(!!sess.done);
+      setStarted(true);
+      setNotice("Rotation session restored — continue from the current step.");
+    } catch {
+      // corrupted session — start fresh
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [team?.walletHash]);
 
   const newHashes = useMemo(
     () =>
@@ -130,14 +198,24 @@ export default function RotatePage() {
   const signerSet = useMemo(() => {
     if (!step) return [] as string[];
     const source = stepIdx <= 2 ? newHashes : oldHashes;
-    return source.slice(0, step.required);
-  }, [step, stepIdx, newHashes, oldHashes]);
+    const base = source.slice(0, step.required);
+    if (payerKH && source.includes(payerKH) && !base.includes(payerKH) && base.length > 0) {
+      base[base.length - 1] = payerKH;
+    }
+    return base;
+  }, [step, stepIdx, newHashes, oldHashes, payerKH]);
 
   async function payerBw(): Promise<BrowserWallet> {
     const wid = payerId || wallets[0]?.id;
     if (!wid) throw new Error("no CIP-30 wallet detected — install/select the fee-payer wallet first");
     const bw = await BrowserWallet.enable(wid);
     creatorBwRef.current = bw;
+    try {
+      const addr = await bw.getChangeAddress();
+      setPayerKH(deserializeAddress(addr).pubKeyHash ?? null);
+    } catch {
+      setPayerKH(null);
+    }
     return bw;
   }
 
@@ -225,7 +303,7 @@ export default function RotatePage() {
       const oldLov = oldUtxo.output.amount
         .filter((a) => a.unit === "lovelace")
         .reduce((s, a) => s + BigInt(a.quantity), 0n);
-      const transferLov = oldLov - 3_000_000n;
+      let transferLov = oldLov - 3_000_000n;
       if (transferLov <= 0n) throw new Error("old wallet balance too low to transfer (keeps min-UTxO for continuation)");
       let spenderScriptsOld: Parameters<typeof migrationTransferParts>[0]["spenderScriptsOld"] = [];
       let oldContinuation = oldDatum;
@@ -242,6 +320,20 @@ export default function RotatePage() {
         const { advanceSpendingPeriodState, WEEK_MS } = await import("cuefinance-off-chain");
         const { spendingPeriodStateToData } = await import("@contracts-library/meshjs");
         const now = await chainNowMs(provider);
+        // Cap preflight: never build a tranche exceeding the remaining
+        // weekly allowance (remainder stays for a later period / close).
+        const bucketNow = periodBucket(now, WEEK_MS);
+        if (st && st.period === bucketNow.start) {
+          const CAP = 100_000_000n;
+          const remaining = CAP > st.accSpend ? CAP - st.accSpend : 0n;
+          if (remaining <= 0n) {
+            throw new Error("weekly period allowance exhausted — wait for the next period to transfer");
+          }
+          if (transferLov > remaining) {
+            transferLov = remaining;
+            setNotice("Partial transfer: capped at the remaining weekly allowance. The remainder stays in the old wallet.");
+          }
+        }
         const next = advanceSpendingPeriodState(
           st ? { period: st.period, accSpend: Number(st.accSpend) } : { period: 0, accSpend: 0 },
           transferLov,
@@ -258,6 +350,14 @@ export default function RotatePage() {
         };
       }
       const now = await chainNowMs(provider);
+      const nowT = await chainNowMs(provider);
+      const bucketT = periodBucket(nowT, WEEK_MS);
+      let validFromT = nowT;
+      let validUntilT = Math.min(nowT + 24 * 3600_000, bucketT.end - 1_000);
+      if (validUntilT <= validFromT) {
+        validFromT = bucketT.end;
+        validUntilT = bucketT.end + 24 * 3600_000;
+      }
       const parts = migrationTransferParts({
         oldDeployment: team.walletDeployment,
         newDeployment: newWalletDep,
@@ -270,8 +370,8 @@ export default function RotatePage() {
         oldSigners: chosenOld,
         spenderScriptsOld,
         depositorScriptsNew: [],
-        validFrom: now,
-        validUntil: now + 24 * 3600_000,
+        validFrom: validFromT,
+        validUntil: validUntilT,
       });
       const built = await builder.build(parts, { payer });
       return built.tx;
@@ -324,10 +424,12 @@ export default function RotatePage() {
       approvalPolicy: team.approvalPolicy,
       status: "active",
     };
-    appendEntry(newEntry);
+    if (!loadEntries().some((e) => e.walletHash === newEntry.walletHash)) {
+      appendEntry(newEntry);
+    }
     const migratedOld = { ...team, status: "migrated" as const, migratedTo: newEntry.walletHash };
     saveEntries(loadEntries().map((e) => (e.walletHash === team.walletHash ? migratedOld : e)));
-    const bw = creatorBwRef.current;
+    const bw = lastSignerBwRef.current ?? creatorBwRef.current;
     if (bw) {
       void (async () => {
         try {
@@ -363,6 +465,7 @@ export default function RotatePage() {
         throw new Error("this wallet is not in the required signer set for this step");
       }
       if (signedBy.includes(hash)) throw new Error("this key already signed");
+      lastSignerBwRef.current = bw;
       const partial = await bw.signTx(currentTx, true);
       setCurrentTx(partial);
       setSignedBy([...signedBy, hash]);
@@ -381,6 +484,12 @@ export default function RotatePage() {
       }
       if (stepIdx >= steps.length - 1) {
         setDone(true);
+        try {
+          sessionStorage.removeItem("cuefinance-rotation-session-v1");
+        } catch {}
+        if (newWalletDep) {
+          selectTeam(teamWalletAddress(newWalletDep, 0).walletHash);
+        }
         setNotice("Rotation complete — old generation closed. The new team is live in your registry.");
       } else {
         setStepIdx(stepIdx + 1);
@@ -406,7 +515,12 @@ export default function RotatePage() {
     );
   }
 
+  const identicalAdmin =
+    !!team &&
+    threshold === team.threshold &&
+    JSON.stringify([...newHashes].sort()) === JSON.stringify([...oldHashes].sort());
   const formInvalid =
+    identicalAdmin ||
     rows.length === 0 ||
     rows.some((r) => !r.label.trim() || !keyHashOfAddress(r.address)) ||
     threshold < 1 ||
@@ -451,7 +565,7 @@ export default function RotatePage() {
             Threshold{" "}
             <input className="w-20 rounded-lg border border-[#d8ddd4] px-2 py-1.5 text-sm" type="number" min={1} value={threshold} disabled={started} onChange={(e) => setThreshold(Number(e.target.value))} />
           </label>
-          <select className="rounded-lg border border-[#d8ddd4] bg-white px-2 py-2 text-sm" value={payerId || wallets[0]?.id || ""} onChange={(e) => setPayerId(e.target.value)} aria-label="Fee payer wallet">
+          <select className="rounded-lg border border-[#d8ddd4] bg-white px-2 py-2 text-sm" value={payerId || wallets[0]?.id || ""} disabled={started} onChange={(e) => setPayerId(e.target.value)} aria-label="Fee payer wallet">
             {wallets.map((w) => (
               <option key={w.id} value={w.id}>{w.name} (fee payer)</option>
             ))}
@@ -465,7 +579,13 @@ export default function RotatePage() {
               Start rotation
             </button>
           )}
-          {formInvalid && !started && <span className="text-xs text-[#737871]">Every member needs a label and a valid payout address; addresses must be unique.</span>}
+          {formInvalid && !started && (
+            <span className="text-xs text-[#737871]">
+              {identicalAdmin
+                ? "New signer set is identical to the current admin — nothing to rotate."
+                : "Every member needs a label and a valid payout address; addresses must be unique."}
+            </span>
+          )}
         </div>
       </div>
 

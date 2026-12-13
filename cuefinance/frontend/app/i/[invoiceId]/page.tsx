@@ -22,6 +22,7 @@ import {
   type PreparedLock,
 } from "@/lib/escrow-execute";
 import { loadPublicInvoice, type PublicInvoiceMirror } from "@/lib/invoices-store";
+import { fetchProtocolPause } from "@/lib/settings-execute";
 import { createChainProvider, resolveClientNetwork } from "@/lib/wizard-execute";
 
 function fmtAda(lovelace: bigint): string {
@@ -47,6 +48,7 @@ export default function PayerPage({ params }: { params: Promise<{ invoiceId: str
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [escrowLocked, setEscrowLocked] = useState<boolean | null>(null);
+  const [paused, setPaused] = useState<boolean | null>(null);
   const [prepared, setPrepared] = useState<PreparedLock | null>(null);
   const [depositAda, setDepositAda] = useState("");
 
@@ -68,8 +70,19 @@ export default function PayerPage({ params }: { params: Promise<{ invoiceId: str
         setDepositAda(lov > 0n ? fmtAda(lov).replace(" ADA", "") : "");
         if (protocolSettingsRef()) {
           try {
-            const found = await findEscrowUtxo(createChainProvider(), invoiceId);
-            if (!cancelled) setEscrowLocked(!!found);
+            const provider = createChainProvider();
+            const [found, isPaused] = await Promise.all([
+              findEscrowUtxo(provider, invoiceId, {
+                amountLovelace: lov,
+                expiry: m.escrowParams.expiry,
+                releaseKeyHash: (() => { try { return deserializeAddress(m.escrowParams.releaseAddress).pubKeyHash ?? ""; } catch { return ""; } })(),
+              }).catch(() => null),
+              fetchProtocolPause(provider),
+            ]);
+            if (!cancelled) {
+              setEscrowLocked(!!found);
+              setPaused(isPaused);
+            }
           } catch {
             if (!cancelled) setEscrowLocked(false);
           }
@@ -82,6 +95,10 @@ export default function PayerPage({ params }: { params: Promise<{ invoiceId: str
       cancelled = true;
     };
   }, [invoiceId]);
+
+  useEffect(() => {
+    setPrepared(null);
+  }, [walletId]);
 
   async function withWallet<T>(fn: (bw: BrowserWallet) => Promise<T>): Promise<T> {
     const wid = walletId || wallets[0]?.id;
@@ -97,7 +114,7 @@ export default function PayerPage({ params }: { params: Promise<{ invoiceId: str
     try {
       const preparedLock = await withWallet(async (bw) => {
         const payerAddr = await bw.getChangeAddress();
-        return prepareLock(mirror, payerAddr);
+        return prepareLock(mirror, payerAddr, createChainProvider());
       });
       setPrepared(preparedLock);
     } catch (e) {
@@ -112,9 +129,21 @@ export default function PayerPage({ params }: { params: Promise<{ invoiceId: str
     setBusy(true);
     setError(null);
     try {
-      const txHash = await withWallet(async (bw) =>
-        submitPreparedLock(prepared, bw, createChainProvider()),
-      );
+      const txHash = await withWallet(async (bw) => {
+        const addrNow = await bw.getChangeAddress();
+        if (addrNow !== prepared.terms.payerAddress) {
+          setPrepared(null);
+          throw new Error("wallet changed since terms were prepared — review the escrow terms again");
+        }
+        const provider = createChainProvider();
+        const existing = await findEscrowUtxo(provider, mirror.invoiceId, {
+          amountLovelace: BigInt(prepared.terms.amountLovelace),
+          expiry: prepared.terms.expiry,
+          releaseKeyHash: (() => { try { return deserializeAddress(prepared.terms.releaseAddress).pubKeyHash ?? ""; } catch { return ""; } })(),
+        });
+        if (existing) throw new Error("escrow is already locked for this invoice");
+        return submitPreparedLock(prepared, bw, provider);
+      });
       setNotice(`Escrow locked (${txHash.slice(0, 16)}…). Funds release to the team member when they claim before expiry.`);
       setEscrowLocked(true);
       setPrepared(null);
@@ -138,12 +167,12 @@ export default function PayerPage({ params }: { params: Promise<{ invoiceId: str
         } catch {
           payerKH = undefined;
         }
+        void payerKH;
         return refundEscrow({
           invoiceId: mirror.invoiceId,
           expiry: mirror.escrowParams.expiry,
           amountLovelace: BigInt(mirror.escrowParams.amountLovelace || "0"),
-          payerAddress: payerAddr,
-          payerKeyHash: payerKH || undefined,
+          releaseKeyHash: (() => { try { return deserializeAddress(mirror.escrowParams.releaseAddress).pubKeyHash ?? ""; } catch { return ""; } })(),
           payer: bw,
           provider: createChainProvider(),
         });
@@ -163,6 +192,7 @@ export default function PayerPage({ params }: { params: Promise<{ invoiceId: str
     setError(null);
     try {
       const lovelace = parseAda(depositAda);
+      if (lovelace <= 0n) throw new Error("deposit amount must be positive");
       const entry = {
         id: mirror.invoiceId,
         workspaceName: mirror.clientLabel,
@@ -188,6 +218,7 @@ export default function PayerPage({ params }: { params: Promise<{ invoiceId: str
           network,
           payer: bw,
           lovelace,
+          assets: lovelace === mirror.amount.filter((a) => a.unit === "lovelace").reduce((sum, a) => sum + BigInt(a.quantity), 0n) ? mirror.amount : undefined,
           metadata: {
             label: 61234n,
             value: invoiceDepositMetadata({
@@ -228,8 +259,9 @@ export default function PayerPage({ params }: { params: Promise<{ invoiceId: str
   const lovelaceTotal = mirror.amount
     .filter((a) => a.unit === "lovelace")
     .reduce((s, a) => s + BigInt(a.quantity), 0n);
+  const terminalStatus = mirror.status === "paid" || mirror.status === "void" || mirror.status === "credited";
   const escrowAvailable =
-    !!protocolSettingsRef() && lovelaceTotal > 0n && mirror.amount.length === 1;
+    !!protocolSettingsRef() && lovelaceTotal > 0n && mirror.amount.length === 1 && !terminalStatus;
 
   return (
     <main className="min-h-screen bg-[#f4f6f1] px-4 py-10 text-[#163300]">
@@ -265,11 +297,21 @@ export default function PayerPage({ params }: { params: Promise<{ invoiceId: str
               </select>
             </label>
           )}
+          {paused && (
+            <p className="mt-3 rounded-xl bg-[#fdf0f0] px-3 py-2 text-sm text-[#8a2b23]">
+              Protocol paused — escrow lock/refund are locked on-chain until unpaused. Deposit still works.
+            </p>
+          )}
+          {terminalStatus && (
+            <p className="mt-3 rounded-xl bg-[#f7f9f4] px-3 py-2 text-sm text-[#737871]">
+              This invoice is {mirror.status} — no further payment is needed. (A previously locked escrow can still refund after expiry.)
+            </p>
+          )}
           {error && <p className="mt-3 text-sm text-[#b3261e]">{error}</p>}
           {notice && <p className="mt-3 text-sm text-[#2e5b1e]">{notice}</p>}
         </div>
 
-        {escrowAvailable && !escrowLocked && !expired && (
+        {escrowAvailable && escrowLocked === false && !expired && (
           <div className="rounded-3xl border border-[#e4e7e2] bg-white p-6">
             <h2 className="font-medium">Pay via escrow (recommended)</h2>
             <p className="mt-1 text-sm text-[#737871]">
@@ -311,6 +353,7 @@ export default function PayerPage({ params }: { params: Promise<{ invoiceId: str
           </div>
         )}
 
+        {!terminalStatus && (
         <div className="rounded-3xl border border-[#e4e7e2] bg-white p-6">
           <h2 className="font-medium">Or pay by deposit</h2>
           <p className="mt-1 text-sm text-[#737871]">
@@ -335,6 +378,7 @@ export default function PayerPage({ params }: { params: Promise<{ invoiceId: str
             {busy ? "Signing…" : "Sign & deposit"}
           </button>
         </div>
+        )}
       </div>
     </main>
   );

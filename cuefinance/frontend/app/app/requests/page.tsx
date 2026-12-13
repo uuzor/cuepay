@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
-import { lovelaceOf, requiredApprovals } from "cuefinance-off-chain";
+import { approvalCount, lovelaceOf, requiredApprovals } from "cuefinance-off-chain";
 
 import { createBatchForRequests } from "@/lib/batches-store";
 import {
@@ -148,7 +148,7 @@ export default function RequestsPage() {
                     <span className="block text-xs text-[#737871]">
                       {r.kind} · {r.status}
                       {r.status === "submitted" &&
-                        ` · ${r.approvals.filter((a) => a.decision === "approve").length}/${requiredApprovals(teamPolicy(team), r)} approvals`}
+                        ` · ${approvalCount(r)}/${requiredApprovals(teamPolicy(team), r)} approvals`}
                       {r.tag ? ` · #${r.tag}` : ""}
                     </span>
                   </span>

@@ -15,6 +15,7 @@ import {
   reconcileInvoiceFromChain,
   recordEscrowEvent,
   subscribeInvoice,
+  syncPublicMirror,
   voidInvoiceDoc,
   type StoredInvoice,
 } from "@/lib/invoices-store";
@@ -100,8 +101,25 @@ export default function InvoiceDetailPage({ params }: { params: Promise<{ id: st
         // reconciliation is best-effort; DB cache remains displayed
       }
       try {
-        const found = protocolSettingsRef() ? await findEscrowUtxo(providerRef.current, id) : null;
+        const found = protocolSettingsRef()
+          ? await findEscrowUtxo(providerRef.current, id, invoice.escrow?.expiry
+              ? {
+                  amountLovelace: lovelaceOf(invoice.amount),
+                  expiry: invoice.escrow.expiry,
+                  releaseKeyHash: (() => {
+                    try {
+                      return deserializeAddress(invoice.escrow?.releaseAddress ?? "").pubKeyHash ?? "";
+                    } catch {
+                      return "";
+                    }
+                  })(),
+                }
+              : undefined)
+          : null;
         setEscrowFound(!!found);
+        if (found && !invoice.escrow?.lockTxHash && keyHash) {
+          await recordEscrowEvent(entry, invoice.id, keyHash, { lockTxHash: found.utxo.input.txHash }, "escrow_locked").catch(() => {});
+        }
       } catch {
         setEscrowFound(false);
       }
@@ -129,11 +147,9 @@ export default function InvoiceDetailPage({ params }: { params: Promise<{ id: st
       const bw = await BrowserWallet.enable(wid);
       const addr = await bw.getChangeAddress();
       const hash = deserializeAddress(addr).pubKeyHash;
-      const releaseKh = invoice.escrow?.releaseAddress
-        ? deserializeAddress(invoice.escrow.releaseAddress).pubKeyHash
-        : null;
-      if (releaseKh && hash !== releaseKh) {
-        throw new Error("claim funds release to the designated member wallet — connect that wallet");
+      const memberHashes = entry.members.map((m) => m.keyHash).filter((h): h is string => !!h);
+      if (!hash || !memberHashes.includes(hash)) {
+        throw new Error("claim signer must be a team member wallet");
       }
       const txHash = await claimEscrow({
         entry,
@@ -165,8 +181,8 @@ export default function InvoiceDetailPage({ params }: { params: Promise<{ id: st
         lovelace: lovelaceOf(invoice.amount),
         metadata: { label: 61234n, value: invoiceDepositMetadata(domain) },
       });
-      setNotice(`Proceeds deposited (${txHash.slice(0, 12)}…). Settlement reconciles from chain.`);
-      reconciledRef.current = "";
+      setNotice(`Proceeds deposited (${txHash.slice(0, 12)}…).`);
+      await reconcileInvoiceFromChain(entry, invoice, provider, keyHash).catch(() => {});
     });
   }
 
@@ -238,6 +254,33 @@ export default function InvoiceDetailPage({ params }: { params: Promise<{ id: st
           <button onClick={() => window.print()} className="rounded-full border border-[#d8ddd4] px-4 py-2 text-sm font-medium">
             Print
           </button>
+          <button
+            disabled={busy}
+            onClick={() =>
+              void act(async () => {
+                await reconcileInvoiceFromChain(entry, invoice, providerRef.current, keyHash);
+                setNotice("Refreshed settlement from chain.");
+              })
+            }
+            className="rounded-full border border-[#d8ddd4] px-4 py-2 text-sm font-medium disabled:opacity-50"
+          >
+            Refresh from chain
+          </button>
+          {invoice.status !== "draft" && (
+            <button
+              disabled={busy}
+              onClick={() =>
+                void act(async () => {
+                  const ok = await syncPublicMirror(entry, invoice);
+                  if (!ok) throw new Error("payer-link publish failed — check rules/session and retry");
+                  setNotice("Payer link published.");
+                })
+              }
+              className="rounded-full border border-[#d8ddd4] px-4 py-2 text-sm font-medium disabled:opacity-50"
+            >
+              Publish payer link
+            </button>
+          )}
         </div>
         {invoice.status !== "draft" && (
           <p className="mt-2 font-mono text-[11px] text-[#737871]">{payerLink}</p>

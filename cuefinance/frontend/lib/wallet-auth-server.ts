@@ -119,6 +119,11 @@ export async function createWalletChallenge(address: string): Promise<{
   return { nonce, message, expiresAt, pubKeyHash };
 }
 
+/** Verify a Firebase ID token (Bearer) and return its decoded claims. */
+export async function verifyWalletIdToken(idToken: string) {
+  return getAuth(adminApp()).verifyIdToken(idToken);
+}
+
 /** Mint a Firebase custom token whose uid (and keyHash claim) is the wallet payment key hash. */
 export async function mintWalletSessionToken(keyHash: string): Promise<string> {
   return getAuth(adminApp()).createCustomToken(keyHash, { keyHash });

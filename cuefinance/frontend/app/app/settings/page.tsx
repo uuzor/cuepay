@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { BrowserWallet } from "@meshsdk/wallet";
 import {
@@ -22,6 +23,7 @@ import {
   buildCloseWalletCeremony,
   buildProposeCeremony,
   buildUpdateAllowlistCeremony,
+  type SettingsBuild,
   closeReachability,
   fetchLiveSettings,
   fetchProtocolPause,
@@ -37,6 +39,7 @@ import { createChainProvider } from "@/lib/wizard-execute";
 const inputCls = "rounded-lg border border-[#d8ddd4] bg-white px-3 py-2 text-sm";
 
 export default function SettingsPage() {
+  const router = useRouter();
   const entries = useRegistry();
   const { team } = useSelectedTeam(entries);
   const [keyHash, setKeyHash] = useState<string | null>(null);
@@ -129,14 +132,10 @@ export default function SettingsPage() {
 
   async function openCeremony(
     actionType: string,
-    build: (bw: BrowserWallet) => Promise<{
-      unsignedTx: string;
-      requiredKeyHashes: string[];
-      threshold: number;
-      validUntil: number;
-      summary: string;
-      settingsRef: string;
-    }>,
+    build: (bw: BrowserWallet) => Promise<SettingsBuild>,
+    extra?: {
+      proposedMembers?: { label: string; address: string; keyHash: string; role: string }[];
+    },
   ) {
     if (!team || !keyHash) return;
     setBusy(actionType);
@@ -151,14 +150,19 @@ export default function SettingsPage() {
         summary: built.summary,
         unsignedTx: built.unsignedTx,
         currentTx: built.unsignedTx,
-        walletRef: built.settingsRef,
+        walletRef: built.targetRef,
+        targetRefKind: built.targetRefKind,
+        ...(extra?.proposedMembers ? { proposedMembers: extra.proposedMembers } : {}),
+        ...(actionType === "update-allowlist" && built.recipients
+          ? { newAllowlistRecipients: built.recipients }
+          : {}),
         threshold: built.threshold,
         requiredKeyHashes: built.requiredKeyHashes,
         validUntil: built.validUntil,
         createdBy: keyHash,
         memberKeyHashes: memberKeyHashesOf(team),
       });
-      window.location.href = `/app/ceremony/${ceremonyId}?team=${team.walletHash}`;
+      router.push(`/app/ceremony/${ceremonyId}?team=${team.walletHash}`);
     } catch (e) {
       setError(e instanceof Error ? e.message : "could not build ceremony");
       setBusy(null);
@@ -326,21 +330,34 @@ export default function SettingsPage() {
             <button
               disabled={busy !== null}
               onClick={() =>
-                void openCeremony("settings-propose", async () => {
+                void (async () => {
                   const { deserializeAddress } = await import("@meshsdk/core");
                   const addrs = proposeAddrs.split("\n").map((a) => a.trim()).filter(Boolean);
-                  const members = addrs.map((a) => {
+                  const proposedMembers = addrs.map((a) => {
                     const h = deserializeAddress(a).pubKeyHash;
-                    if (!h) throw new Error(`invalid member address: ${a.slice(0, 20)}…`);
-                    return h;
+                    if (!h || !/^[0-9a-f]{56}$/i.test(h)) {
+                      throw new Error(`invalid member address: ${a.slice(0, 20)}…`);
+                    }
+                    const existing = team.members.find((m) => m.keyHash?.toLowerCase() === h.toLowerCase());
+                    return {
+                      label: existing?.label ?? `Member ${h.slice(0, 8)}`,
+                      address: a,
+                      keyHash: h.toLowerCase(),
+                      role: existing?.role ?? "approver",
+                    };
                   });
-                  return buildProposeCeremony(
-                    team,
-                    { members, threshold: proposeThreshold },
-                    await payerBw(),
-                    createChainProvider(),
+                  await openCeremony(
+                    "settings-propose",
+                    (bw) =>
+                      buildProposeCeremony(
+                        team,
+                        { members: proposedMembers.map((m) => m.keyHash), threshold: proposeThreshold },
+                        bw,
+                        createChainProvider(),
+                      ),
+                    { proposedMembers },
                   );
-                })
+                })()
               }
               className="rounded-full bg-[#163300] px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
             >
@@ -492,6 +509,7 @@ export default function SettingsPage() {
                         team,
                         bw,
                         createChainProvider(),
+                        proceedsAddress.trim() || undefined,
                       ),
                     )
                   }

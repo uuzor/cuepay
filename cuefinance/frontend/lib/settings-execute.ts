@@ -109,7 +109,11 @@ export interface SettingsBuild {
   threshold: number;
   validUntil: number;
   summary: string;
-  settingsRef: string;
+  targetRef: string;
+  targetRefKind: "settings" | "wallet";
+  /** Full remaining value output for close ceremonies. */
+  recipients?: string[];
+  applyAfter?: number;
 }
 
 const settingsRefOfUtxo = (u: import("@meshsdk/core").UTxO) =>
@@ -123,11 +127,31 @@ export async function buildProposeCeremony(
 ): Promise<SettingsBuild> {
   const live = await fetchLiveSettings(entry, provider);
   const now = await chainNowMs(provider);
+  // Bricked-config validation: distinct members, reachable threshold,
+  // and enough members to ever satisfy deployment close thresholds.
+  const distinct = new Set(newConfig.members);
+  if (distinct.size !== newConfig.members.length || newConfig.members.length === 0) {
+    throw new Error("proposed member set must be non-empty with distinct key hashes");
+  }
+  if (newConfig.threshold < 1 || newConfig.threshold > newConfig.members.length) {
+    throw new Error("proposed threshold must be between 1 and the member count");
+  }
+  const closeParams = [
+    entry.plutusWalletDeployment?.closeThreshold,
+    entry.plutusSettingsDeployment?.closeThreshold,
+  ].filter((n): n is number => typeof n === "number");
+  const minMembersForClose = closeParams.length > 0 ? Math.max(...closeParams) : 0;
+  if (newConfig.members.length < minMembersForClose) {
+    throw new Error(
+      `proposed member count ${newConfig.members.length} can never satisfy close_threshold ${minMembersForClose} — governance would brick`,
+    );
+  }
   const payerKH = await payerKeyHash(payer);
   const chosen = chooseSigners(live.config.members, live.config.threshold, payerKH, "fee payer");
 
   let parts: Parameters<TxBuilder["build"]>[0];
   let summary: string;
+  let applyAfter: number | undefined;
   if (entry.plutusSettingsDeployment) {
     const prop = proposePlutusSettingsParts({
       deployment: entry.plutusSettingsDeployment,
@@ -137,9 +161,10 @@ export async function buildProposeCeremony(
       newConfig,
       validFrom: now,
       signers: chosen,
-      ttlMs: 180_000,
+      ttlMs: 3_600_000,
     });
     parts = prop.parts;
+    applyAfter = prop.applyAfter;
     summary = `Propose governance change (${live.config.threshold}-of-${live.config.members.length} live config → ${newConfig.threshold}-of-${newConfig.members.length}) on “${entry.workspaceName}”. Applies after the on-chain delay; nothing changes until Apply signs.`;
   } else if (entry.settingsDeployment) {
     const sorted = (ws: string[]) => [...ws].sort().join(",");
@@ -159,9 +184,10 @@ export async function buildProposeCeremony(
       newConfig,
       validFrom: now,
       signers: chosen,
-      ttlMs: 180_000,
+      ttlMs: 3_600_000,
     });
     parts = prop.parts;
+    applyAfter = prop.applyAfter;
     summary = `Propose mirror-sync of governance on “${entry.workspaceName}” (native genesis quorum; membership unchanged).`;
   } else {
     throw new Error("entry has no settings deployment record");
@@ -170,9 +196,11 @@ export async function buildProposeCeremony(
     unsignedTx: await buildUnsigned(parts, payer, provider),
     requiredKeyHashes: chosen,
     threshold: chosen.length,
-    validUntil: now + 180_000,
+    validUntil: now + 3_600_000,
+    applyAfter,
     summary,
-    settingsRef: settingsRefOfUtxo(live.utxo),
+    targetRef: settingsRefOfUtxo(live.utxo),
+    targetRefKind: "settings" as const,
   };
 }
 
@@ -216,7 +244,8 @@ export async function buildApplyCeremony(
     threshold: chosen.length,
     validUntil: now + 24 * 3600_000,
     summary: `Apply pending governance (${live.pending.threshold}-of-${live.pending.members.length}) on “${entry.workspaceName}”.`,
-    settingsRef: settingsRefOfUtxo(live.utxo),
+    targetRef: settingsRefOfUtxo(live.utxo),
+    targetRefKind: "settings" as const,
   };
 }
 
@@ -245,22 +274,47 @@ export async function buildUpdateAllowlistCeremony(
     weeklyMaxLovelace: 100_000_000n,
     feeCapLovelace: 5_000_000n,
   };
+  // Dedupe + validate recipients (key-credential addresses only).
+  const { deserializeAddress } = await import("@meshsdk/core");
+  const deduped = [...new Set(newRecipients.map((a) => a.trim()).filter(Boolean))];
+  if (deduped.length === 0) throw new Error("allowlist needs at least one recipient");
+  for (const a of deduped) {
+    let kh: string | undefined;
+    try {
+      kh = deserializeAddress(a).pubKeyHash;
+    } catch {
+      kh = undefined;
+    }
+    if (!kh || !/^[0-9a-f]{56}$/i.test(kh)) {
+      throw new Error(`allowlist recipient is not a key wallet address: ${a.slice(0, 20)}…`);
+    }
+  }
+  const oldRecipients = entry.allowlistRecipients ?? entry.members.map((m) => m.address);
   const oldPolicy = payrollWalletPolicy(entry.walletDeployment, {
     ...policyInput,
-    recipients: entry.members.map((m) => m.address),
+    recipients: oldRecipients,
   });
   const newPolicy = payrollWalletPolicy(entry.walletDeployment, {
     ...policyInput,
-    recipients: newRecipients,
+    recipients: deduped,
   });
-  const oldAllow: PlutusScript | undefined = oldPolicy.scripts[1];
-  const newAllow: PlutusScript | undefined = newPolicy.scripts[1];
-  if (!oldAllow || !newAllow) throw new Error("payroll policy has no allowlist spender to swap");
-  const oldHash = resolveScriptHash(oldAllow.code, oldAllow.version);
-  const newHash = resolveScriptHash(newAllow.code, newAllow.version);
-  if (!datum.spenders.some((s) => s.scriptHash === oldHash)) {
+  // Identify the allowlist script by hash-diff (robust to construction order):
+  // it is the script present in one policy but not the other.
+  const hashOf = (sc: PlutusScript) => resolveScriptHash(sc.code, sc.version);
+  const newHashes = new Set(newPolicy.scripts.map(hashOf));
+  const oldHashes = new Set(oldPolicy.scripts.map(hashOf));
+  const oldAllow = oldPolicy.scripts.find((sc) => !newHashes.has(hashOf(sc)));
+  const newAllow = newPolicy.scripts.find((sc) => !oldHashes.has(hashOf(sc)));
+  if (!oldAllow || !newAllow) {
+    throw new Error("cannot identify the allowlist spender to swap (recipient set unchanged?)");
+  }
+  const oldHash = hashOf(oldAllow);
+  const newHash = hashOf(newAllow);
+  if (!datum.spenders.some((s2) => s2.scriptHash === oldHash)) {
     throw new Error("current allowlist spender not found in the on-chain datum");
   }
+  const added = deduped.filter((a) => !oldRecipients.includes(a));
+  const removed = oldRecipients.filter((a) => !deduped.includes(a));
   const newDatum = {
     ...datum,
     spenders: datum.spenders.map((s) =>
@@ -281,8 +335,14 @@ export async function buildUpdateAllowlistCeremony(
     requiredKeyHashes: chosen,
     threshold: chosen.length,
     validUntil: now + 24 * 3600_000,
-    summary: `Update payroll allowlist on “${entry.workspaceName}” to ${newRecipients.length} recipient(s) (swap spender instance; period state preserved).`,
-    settingsRef: settingsRefOfUtxo(walletUtxo),
+    summary: [
+      `Update payroll allowlist on “${entry.workspaceName}” (swap spender instance; period state preserved).`,
+      ...added.map((a) => `+ add ${a}`),
+      ...removed.map((a) => `- remove ${a}`),
+    ].join("\n"),
+    recipients: deduped,
+    targetRef: settingsRefOfUtxo(walletUtxo),
+    targetRefKind: "wallet" as const,
   };
 }
 
@@ -308,6 +368,14 @@ export function closeReachability(
   };
 }
 
+function remainingValueExcluding(utxo: import("@meshsdk/core").UTxO, burnedUnit: string) {
+  return Object.fromEntries(
+    utxo.output.amount
+      .filter((a) => a.unit !== burnedUnit)
+      .map((a) => [a.unit, BigInt(a.quantity)]),
+  ) as Record<string, bigint>;
+}
+
 export async function buildCloseWalletCeremony(
   entry: RegistryEntry,
   payer: BrowserWallet,
@@ -322,14 +390,23 @@ export async function buildCloseWalletCeremony(
   let parts: Parameters<TxBuilder["build"]>[0];
   let chosen: string[];
   let kindNote: string;
+  if (!proceedsAddress?.trim()) {
+    throw new Error("a proceeds destination address is required to close a wallet");
+  }
   if (entry.governance === "native" && entry.walletDeployment) {
     chosen = chooseSigners(live.config.members, live.config.threshold, payerKH, "fee payer");
-    parts = closeTeamWalletParts({
-      deployment: entry.walletDeployment,
-      walletUtxo,
-      signers: chosen,
-    });
-    kindNote = "native quorum close (proceeds follow the library close output)";
+    parts = [
+      ...closeTeamWalletParts({
+        deployment: entry.walletDeployment,
+        walletUtxo,
+        signers: chosen,
+      }),
+      output({
+        address: proceedsAddress.trim(),
+        value: remainingValueExcluding(walletUtxo, entry.walletHash + entry.walletTokenName),
+      }),
+    ] as Parameters<TxBuilder["build"]>[0];
+    kindNote = `native quorum close; full remaining value to ${proceedsAddress.trim().slice(0, 18)}…`;
   } else if (entry.governance === "plutus" && entry.plutusWalletDeployment) {
     const closeThreshold = entry.plutusWalletDeployment.closeThreshold;
     chosen = chooseSigners(live.config.members, closeThreshold, payerKH, "fee payer");
@@ -341,9 +418,10 @@ export async function buildCloseWalletCeremony(
         signers: chosen,
         walletUtxo,
       }),
-      ...(proceedsAddress
-        ? [output({ address: proceedsAddress, value: { lovelace: 2_000_000n } })]
-        : []),
+      output({
+        address: proceedsAddress!.trim(),
+        value: remainingValueExcluding(walletUtxo, entry.walletHash + entry.walletTokenName),
+      }),
     ] as Parameters<TxBuilder["build"]>[0];
     kindNote = `plutus close_threshold ${closeThreshold} (deployment param)`;
   } else {
@@ -355,7 +433,8 @@ export async function buildCloseWalletCeremony(
     threshold: chosen.length,
     validUntil: now + 24 * 3600_000,
     summary: `CLOSE wallet “${entry.workspaceName}” (${entry.walletAddress.slice(0, 18)}…) — burns the wallet NFT; ${kindNote}. This is irreversible.`,
-    settingsRef: settingsRefOfUtxo(walletUtxo),
+    targetRef: settingsRefOfUtxo(walletUtxo),
+    targetRefKind: "wallet" as const,
   };
 }
 
@@ -363,7 +442,17 @@ export async function buildCloseSettingsCeremony(
   entry: RegistryEntry,
   payer: BrowserWallet,
   provider: ChainProvider,
+  proceedsAddress?: string,
 ): Promise<SettingsBuild> {
+  // Closing settings first would strand a plutus wallet (team_admin reads
+  // its config from this UTxO) — require the wallet UTxO to be gone.
+  try {
+    await fetchWalletUtxo(provider, entry);
+    throw new Error("wallet still exists on-chain — close the wallet first, then settings");
+  } catch (e) {
+    if (e instanceof Error && e.message.includes("close the wallet first")) throw e;
+    // not found = wallet gone, proceed
+  }
   const live = await fetchLiveSettings(entry, provider);
   const payerKH = await payerKeyHash(payer);
   const now = await chainNowMs(provider);
@@ -388,12 +477,22 @@ export async function buildCloseSettingsCeremony(
   } else {
     throw new Error("entry has no settings deployment record");
   }
+  if (proceedsAddress?.trim()) {
+    const lov = live.utxo.output.amount
+      .filter((a) => a.unit === "lovelace")
+      .reduce((sum, a) => sum + BigInt(a.quantity), 0n);
+    parts = [
+      ...(parts as unknown[]),
+      output({ address: proceedsAddress.trim(), value: { lovelace: lov } }),
+    ] as Parameters<TxBuilder["build"]>[0];
+  }
   return {
     unsignedTx: await buildUnsigned(parts, payer, provider),
     requiredKeyHashes: chosen,
     threshold: chosen.length,
     validUntil: now + 24 * 3600_000,
     summary: `CLOSE team settings for “${entry.workspaceName}” — burns the settings NFT; close wallets first. Irreversible.`,
-    settingsRef: settingsRefOfUtxo(live.utxo),
+    targetRef: settingsRefOfUtxo(live.utxo),
+    targetRefKind: "settings" as const,
   };
 }

@@ -48,6 +48,8 @@ export interface RegistryEntry {
   migratedTo?: string;
   /** Whether template spending policies were actually applied at mint (false for plutus today). */
   templatePoliciesApplied?: boolean;
+  /** Current payroll allowlist recipients (addresses) after UpdatePermissions swaps; defaults to member addresses. */
+  allowlistRecipients?: string[];
 }
 
 const HASH56 = /^[0-9a-f]{56}$/i;
@@ -78,9 +80,17 @@ export function isValidRegistryEntry(x: unknown): x is RegistryEntry {
     if (typeof m !== "object" || m === null) return false;
     const mm = m as Record<string, unknown>;
     if (typeof mm.label !== "string" || typeof mm.address !== "string") return false;
-    // Member keyHash must be exactly the hash derived from its address.
-    const derived = keyHashOfAddress(mm.address as string);
-    if (!derived || mm.keyHash !== derived) return false;
+    // Member keyHash must be exactly the hash derived from its address —
+    // except members rotated in on-chain without a known address (address
+    // "" with a valid key hash; filled in later by the workspace profile).
+    let derived: string | null = null;
+    if ((mm.address as string).trim() === "") {
+      if (typeof mm.keyHash !== "string" || !HASH56.test(mm.keyHash)) return false;
+      derived = (mm.keyHash as string).toLowerCase();
+    } else {
+      derived = keyHashOfAddress(mm.address as string);
+      if (!derived || mm.keyHash !== derived) return false;
+    }
     if (seenHashes.has(derived)) return false;
     seenHashes.add(derived);
     if (typeof mm.role !== "string" || !ROLES.has(mm.role)) return false;

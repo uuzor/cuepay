@@ -223,7 +223,7 @@ export async function buildSpendTx(
     let datumNext = datum;
     if (entry.template === "payroll") {
       const policy = payrollWalletPolicy(entry.walletDeployment, {
-        recipients: entry.members.map((m) => m.address),
+        recipients: entry.allowlistRecipients ?? entry.members.map((m) => m.address),
         weeklyMaxLovelace: 100_000_000n,
         feeCapLovelace: 5_000_000n,
       });
@@ -243,7 +243,9 @@ export async function buildSpendTx(
         throw new Error("period spender state in wallet datum is undecodable — refusing to build");
       }
       // Preflight (fail before anyone signs): allowlist + weekly cap.
-      const recipients = new Set(entry.members.map((m) => m.address));
+      const recipients = new Set(
+        entry.allowlistRecipients ?? entry.members.map((m) => m.address),
+      );
       for (const p of normPayouts) {
         if (!recipients.has(p.address)) {
           throw new Error(`payout to ${p.address.slice(0, 18)}… is not in the wallet allowlist`);

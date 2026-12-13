@@ -32,6 +32,8 @@ export async function depositToWallet(input: {
   network: NetworkInput;
   payer: BrowserWallet;
   lovelace: bigint;
+  /** Full asset list to deposit (defaults to lovelace only). */
+  assets?: { unit: string; quantity: string }[];
   /** Optional tx metadata anchor (e.g. invoice settlement label 61234). */
   metadata?: { label: bigint | number; value: MetadataValueInput };
 }): Promise<string> {
@@ -54,7 +56,16 @@ export async function depositToWallet(input: {
   if (datum.depositors.length > 0) {
     throw new Error("wallet datum declares depositor scripts, which browser deposit does not invoke yet");
   }
-  const deposit = [{ unit: "lovelace", quantity: lovelace.toString() }];
+  const deposit =
+    input.assets && input.assets.length > 0
+      ? input.assets
+      : [{ unit: "lovelace", quantity: lovelace.toString() }];
+  const lovelaceTotal = deposit
+    .filter((a) => a.unit === "lovelace")
+    .reduce((s, a) => s + BigInt(a.quantity), 0n);
+  if (lovelaceTotal <= 0n && deposit.every((a) => a.unit === "lovelace")) {
+    throw new Error("deposit amount must be positive");
+  }
   const parts = entry.governance === "native" && entry.walletDeployment
     ? depositTeamWalletParts({
         deployment: entry.walletDeployment,

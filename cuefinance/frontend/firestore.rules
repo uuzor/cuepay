@@ -153,12 +153,15 @@ service cloud.firestore {
           && request.auth.token.keyHash in resource.data.memberKeyHashes
           && request.auth.token.keyHash in request.resource.data.memberKeyHashes
           && request.resource.data.memberKeyHashes == resource.data.memberKeyHashes
+          && request.resource.data.id == resource.data.id
           && request.resource.data.number == resource.data.number
           && request.resource.data.client == resource.data.client
           && request.resource.data.amount == resource.data.amount
           && request.resource.data.teamId == resource.data.teamId
           && request.resource.data.walletLabel == resource.data.walletLabel
-          && request.resource.data.createdAt == resource.data.createdAt;
+          && request.resource.data.createdAt == resource.data.createdAt
+          && (resource.data.get('docHash', null) == null
+              || request.resource.data.get('dueAt', null) == resource.data.get('dueAt', null));
         allow delete: if false;
       }
 
@@ -195,8 +198,16 @@ service cloud.firestore {
     match /publicInvoices/{invoiceId} {
       allow get: if true;
       allow list: if false;
+      // Parent-bound create: caller must be a member of the mirrored team
+      // doc and the mirror's member list must equal the parent's exactly —
+      // no pre-squatting a victim invoice id with attacker parameters.
       allow create: if signedWallet()
-        && request.auth.token.keyHash in request.resource.data.memberKeyHashes;
+        && request.resource.data.walletHash is string
+        && request.resource.data.walletHash.matches('^[0-9a-f]{56}$')
+        && request.auth.token.keyHash in
+             get(/databases/$(database)/documents/teams/$(request.resource.data.walletHash)).data.memberKeyHashes
+        && request.resource.data.memberKeyHashes ==
+             get(/databases/$(database)/documents/teams/$(request.resource.data.walletHash)).data.memberKeyHashes;
       allow update: if signedWallet()
         && request.auth.token.keyHash in resource.data.memberKeyHashes
         && request.auth.token.keyHash in request.resource.data.memberKeyHashes

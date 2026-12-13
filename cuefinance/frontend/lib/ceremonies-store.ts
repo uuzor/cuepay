@@ -62,6 +62,12 @@ export interface CeremonyDoc {
   txHash?: string;
   voidReason?: string;
   validUntil?: number;
+  /** Which UTxO ref submit-time revalidation must match: wallet input or settings input. */
+  targetRefKind?: "wallet" | "settings";
+  /** Proposed member profiles captured at settings-propose build (for membership sync). */
+  proposedMembers?: { label: string; address: string; keyHash: string; role: string }[];
+  /** New allowlist recipients for update-allowlist ceremonies (persisted to the team entry on finalize). */
+  newAllowlistRecipients?: string[];
   createdBy: string;
   createdAt: number;
   memberKeyHashes: string[];

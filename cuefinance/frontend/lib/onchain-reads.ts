@@ -91,7 +91,7 @@ export function spenderLabels(entry: RegistryEntry): Map<string, string> {
   if (entry.template === "payroll" && entry.walletDeployment) {
     try {
       const policy = payrollWalletPolicy(entry.walletDeployment, {
-        recipients: entry.members.map((m) => m.address),
+        recipients: entry.allowlistRecipients ?? entry.members.map((m) => m.address),
         weeklyMaxLovelace: 100_000_000n,
         feeCapLovelace: 5_000_000n,
       });

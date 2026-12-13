@@ -16,6 +16,7 @@ export default function BatchPage({ params }: { params: Promise<{ batchId: strin
   const [teamId, setTeamId] = useState<string>("");
   const [keyHash, setKeyHash] = useState<string | null>(null);
   const [batch, setBatch] = useState<BatchDoc | null>(null);
+  const [batchError, setBatchError] = useState<string | null>(null);
   const [requests, setRequests] = useState<StoredRequest[]>([]);
 
   useEffect(() => {
@@ -31,7 +32,18 @@ export default function BatchPage({ params }: { params: Promise<{ batchId: strin
 
   useEffect(() => {
     if (!effectiveTeamId) return;
-    return subscribeBatch(effectiveTeamId, batchId, setBatch);
+    return subscribeBatch(
+      effectiveTeamId,
+      batchId,
+      (b) => {
+        if (b && (b.id !== batchId || b.teamId !== effectiveTeamId)) {
+          setBatch(null);
+          return;
+        }
+        setBatch(b);
+      },
+      (msg) => setBatchError(msg),
+    );
   }, [effectiveTeamId, batchId]);
 
   useEffect(() => {
@@ -46,6 +58,7 @@ export default function BatchPage({ params }: { params: Promise<{ batchId: strin
 
   if (!effectiveTeamId) return <p className="text-sm text-[#737871]">Missing team context.</p>;
   if (!keyHash) return <p className="text-sm text-[#737871]">Connect your wallet and sign in to view this batch.</p>;
+  if (batchError) return <p className="text-sm text-[#b3261e]">Batch could not be loaded: {batchError}</p>;
   if (!batch) return <p className="text-sm text-[#737871]">Loading batch…</p>;
   if (!entry) return <p className="text-sm text-[#737871]">Team entry not found in registry — connect the wallet that owns this batch.</p>;
 

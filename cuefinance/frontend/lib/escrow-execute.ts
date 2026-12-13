@@ -1,16 +1,23 @@
 // Invoice escrow execution (lock / claim / refund) against the
-// invoice_escrow validator. Contract semantics enforced here at build
-// time (plan §2.5): claim needs a finite validity upper bound <= expiry
-// and any one claimant signature; refund needs lower bound > expiry;
-// BOTH are blocked while the protocol is paused (pause read from the
-// protocol Settings UTxO reference input inside the validator).
-// The protocol settings deployment ref comes from public env vars
-// (NEXT_PUBLIC_PROTOCOL_SETTINGS_*); escrow UI disables itself when unset.
+// invoice_escrow validator. Contract semantics (invoice_escrow.ak):
+//  - Claim: any ONE claimant key from the datum signs; finite validity
+//    upper <= expiry; full datum amount of the asset to the exact
+//    release_address; protocol not paused.
+//  - Refund: lower bound > expiry; pinned key payer must sign (funds to
+//    pinned address), pinned script payer may be triggered by anyone
+//    (funds to the pinned script address); anonymous payer: anyone may
+//    trigger to any output — this UI REFUSES anonymous refunds.
+//  - Pause blocks BOTH claim and refund.
+// The escrow datum is payer-controlled and the script address is
+// permissionless, so UTxO discovery matches the FULL datum terms
+// (hash, lovelace asset, amount, expiry, release key ∈ claimants)
+// against the invoice's expected terms — never just the invoice hash.
 
 "use client";
 
 import {
   TxBuilder,
+  deserializeAddress,
   deserializeDatum,
   validity,
   type TxWallet,
@@ -32,6 +39,7 @@ import {
 import type { RegistryEntry } from "./deployments-store";
 import type { PublicInvoiceMirror, StoredInvoice } from "./invoices-store";
 import { chainNowMs } from "./spend-execute";
+import { hexToBytes } from "./wallet-auth-cose";
 import {
   resolveClientNetwork,
   submitSigned,
@@ -48,7 +56,116 @@ export function protocolSettingsRef(): SettingsRef | null {
   return { policyId, tokenName: SETTINGS_TOKEN, address };
 }
 
-type PlutusJson = { fields?: { bytes?: string }[] };
+type Pj = {
+  constructor?: number | bigint;
+  fields?: Pj[];
+  list?: Pj[];
+  map?: { k: Pj; v: Pj }[];
+  int?: number | bigint;
+  bytes?: string;
+};
+
+interface Cred {
+  kind: "key" | "script";
+  hash: string;
+}
+
+function credOf(addr: Pj | undefined): Cred | null {
+  const cred = addr?.fields?.[0];
+  const hash = cred?.fields?.[0]?.bytes;
+  if (!cred || !hash) return null;
+  return { kind: Number(cred.constructor ?? 0) === 1 ? "script" : "key", hash: hash.toLowerCase() };
+}
+
+export type EscrowPayer =
+  | { kind: "none" }
+  | { kind: "key"; keyHash: string }
+  | { kind: "script"; scriptHash: string };
+
+export interface DecodedEscrowDatum {
+  invoiceIdHash: string;
+  release: Cred;
+  assetPolicy: string;
+  assetName: string;
+  amount: bigint;
+  claimants: string[];
+  payer: EscrowPayer;
+  expiry: number;
+}
+
+export function decodeEscrowDatum(utxo: import("@meshsdk/core").UTxO): DecodedEscrowDatum | null {
+  if (!utxo.output.plutusData) return null;
+  try {
+    const j = deserializeDatum<Pj>(utxo.output.plutusData);
+    const f = j.fields ?? [];
+    const release = credOf(f[1]);
+    if (!release || !f[0]?.bytes) return null;
+    const payerField = f[6];
+    let payer: EscrowPayer = { kind: "none" };
+    if (payerField && Number(payerField.constructor ?? 1) === 0) {
+      const cred = credOf(payerField.fields?.[0]);
+      if (cred) {
+        payer =
+          cred.kind === "key"
+            ? { kind: "key", keyHash: cred.hash }
+            : { kind: "script", scriptHash: cred.hash };
+      }
+    }
+    return {
+      invoiceIdHash: f[0].bytes.toLowerCase(),
+      release,
+      assetPolicy: f[2]?.bytes ?? "",
+      assetName: f[3]?.bytes ?? "",
+      amount: BigInt(f[4]?.int ?? 0),
+      claimants: (f[5]?.list ?? [])
+        .map((c) => c.bytes?.toLowerCase())
+        .filter((h): h is string => !!h),
+      payer,
+      expiry: Number(f[7]?.int ?? 0),
+    };
+  } catch {
+    return null;
+  }
+}
+
+export interface EscrowExpectation {
+  amountLovelace: bigint;
+  expiry: number;
+  releaseKeyHash: string;
+}
+
+/**
+ * Scan the escrow script address for a UTxO whose datum fully matches the
+ * expected terms (hash + lovelace asset + amount/expiry/release when
+ * given + release key ∈ claimants). Returns the decoded datum too.
+ */
+export async function findEscrowUtxo(
+  provider: ChainProvider,
+  invoiceId: string,
+  expected?: EscrowExpectation,
+): Promise<{ utxo: import("@meshsdk/core").UTxO; datum: DecodedEscrowDatum } | null> {
+  const ref = protocolSettingsRef();
+  if (!ref) return null;
+  const script = invoiceEscrowScript(ref);
+  const address = invoiceEscrowAddress(script, 0);
+  const expectHash = (await invoiceIdHash(invoiceId)).toLowerCase();
+  const outs = await provider.fetchAddressUTxOs(address).catch(() => []);
+  for (const u of outs) {
+    const datum = decodeEscrowDatum(u);
+    if (!datum) continue;
+    if (datum.invoiceIdHash !== expectHash) continue;
+    if (datum.assetPolicy !== "" || datum.assetName !== "") continue;
+    if (datum.amount <= 0n) continue;
+    if (expected) {
+      if (datum.amount !== expected.amountLovelace) continue;
+      if (datum.expiry !== expected.expiry) continue;
+      if (datum.release.kind !== "key" || datum.release.hash !== expected.releaseKeyHash) continue;
+    }
+    if (!datum.claimants.includes(datum.release.hash)) continue;
+    return { utxo: u, datum };
+  }
+  return null;
+}
 
 async function buildSignSubmit(
   parts: Parameters<TxBuilder["build"]>[0],
@@ -64,30 +181,46 @@ async function buildSignSubmit(
   return txHash;
 }
 
-/** Locate the live escrow UTxO for an invoice by datum invoice-id hash. */
-export async function findEscrowUtxo(
-  provider: ChainProvider,
-  invoiceId: string,
-): Promise<{ utxo: import("@meshsdk/core").UTxO; expiry: number } | null> {
-  const ref = protocolSettingsRef();
-  if (!ref) return null;
-  const script = invoiceEscrowScript(ref);
-  const address = invoiceEscrowAddress(script, 0);
-  const expectHash = await invoiceIdHash(invoiceId);
-  const outs = await provider.fetchAddressUTxOs(address).catch(() => []);
-  for (const u of outs) {
-    if (!u.output.plutusData) continue;
-    try {
-      const json = deserializeDatum<PlutusJson>(u.output.plutusData);
-      if (json.fields?.[0]?.bytes === expectHash) {
-        const expiry = Number((json.fields?.[7] as { int?: bigint | number } | undefined)?.int ?? 0);
-        return { utxo: u, expiry };
-      }
-    } catch {
-      // not an escrow datum we recognise — keep scanning
+// ── bech32 encode (for reconstructing a pinned script-payer address) ──
+const BECH32_CHARSET = "qpzry9x8gf2tvdw0s3jn54khce6mua7l";
+function bech32Polymod(values: number[]): number {
+  const GEN = [0x3b6a57b2, 0x26508e6d, 0x1ea119fa, 0x3d4233dd, 0x2a1462b3];
+  let chk = 1;
+  for (const v of values) {
+    const b = chk >> 25;
+    chk = ((chk & 0x1ffffff) << 5) ^ v;
+    for (let i = 0; i < 5; i++) if ((b >> i) & 1) chk ^= GEN[i]!;
+  }
+  return chk;
+}
+function convertBits(data: Uint8Array, from: number, to: number): number[] {
+  let acc = 0;
+  let bits = 0;
+  const out: number[] = [];
+  const maxv = (1 << to) - 1;
+  for (const b of data) {
+    acc = (acc << from) | b;
+    bits += from;
+    while (bits >= to) {
+      bits -= to;
+      out.push((acc >> bits) & maxv);
     }
   }
-  return null;
+  if (bits > 0) out.push((acc << (to - bits)) & maxv);
+  return out;
+}
+function bech32Encode(hrp: string, data: Uint8Array): string {
+  const values = convertBits(data, 8, 5);
+  const hrpExpanded = [...hrp].map((c) => c.charCodeAt(0) >> 8).concat(0, [...hrp].map((c) => c.charCodeAt(0) & 0xff));
+  const polymod = bech32Polymod([...hrpExpanded, ...values, 0, 0, 0, 0, 0, 0]) ^ 1;
+  const checksum = Array.from({ length: 6 }, (_, i) => (polymod >> (5 * (5 - i))) & 31);
+  return hrp + "1" + [...values, ...checksum].map((v) => BECH32_CHARSET[v]).join("");
+}
+function scriptEnterpriseAddress(scriptHashHex: string): string {
+  const mainnet = process.env.NEXT_PUBLIC_CARDANO_NETWORK === "mainnet";
+  const header = mainnet ? 0x71 : 0x70;
+  const bytes = new Uint8Array([header, ...hexToBytes(scriptHashHex)]);
+  return bech32Encode(mainnet ? "addr" : "addr_test", bytes);
 }
 
 export interface PreparedLock {
@@ -102,48 +235,70 @@ export interface PreparedLock {
   };
 }
 
-/** Build (do not sign) the escrow lock tx from the public mirror terms. */
+/** Build (do not sign) the escrow lock tx from the public mirror terms, fully validated. */
 export async function prepareLock(
   mirror: PublicInvoiceMirror,
   payerAddress: string,
+  provider?: ChainProvider,
 ): Promise<PreparedLock> {
   const ref = protocolSettingsRef();
   if (!ref) throw new Error("protocol settings not configured (NEXT_PUBLIC_PROTOCOL_SETTINGS_*)");
   const amount = BigInt(mirror.escrowParams.amountLovelace || "0");
   if (amount <= 0n) throw new Error("escrow path needs a single lovelace amount — use the deposit path");
-  if (!mirror.escrowParams.releaseAddress) {
-    throw new Error("invoice mirror has no release address — escrow path unavailable");
+  if (mirror.escrowParams.assetPolicyId !== "" || mirror.escrowParams.assetName !== "") {
+    throw new Error("escrow mirror asset is not lovelace — refusing to lock");
+  }
+  const releaseAddress = mirror.escrowParams.releaseAddress;
+  if (!releaseAddress) throw new Error("invoice mirror has no release address — escrow path unavailable");
+  let releaseKH: string | undefined;
+  try {
+    releaseKH = deserializeAddress(releaseAddress).pubKeyHash;
+  } catch {
+    releaseKH = undefined;
+  }
+  if (!releaseKH || !/^[0-9a-f]{56}$/i.test(releaseKH)) {
+    throw new Error("escrow release address must be a key wallet address");
+  }
+  if (!mirror.escrowParams.claimants.includes(releaseKH)) {
+    throw new Error("escrow release key is not among the datum claimants — refusing to lock");
+  }
+  const script = invoiceEscrowScript(ref);
+  const scriptAddress = invoiceEscrowAddress(script, 0);
+  if (
+    releaseAddress === mirror.walletAddress ||
+    releaseAddress === mirror.settingsAddress ||
+    releaseAddress === scriptAddress
+  ) {
+    throw new Error("escrow release address collides with a script address — refusing to lock");
+  }
+  if (provider) {
+    const now = await chainNowMs(provider);
+    if (mirror.escrowParams.expiry <= now) throw new Error("escrow expiry is already in the past");
   }
   const datum = await invoiceEscrowDatum({
     invoiceId: mirror.invoiceId,
     // Member EOA fixed at issue (never the wallet script address — a plain
     // output there would be unspendable and brick the funds).
-    releaseAddress: mirror.escrowParams.releaseAddress,
-    assetPolicyId: mirror.escrowParams.assetPolicyId,
-    assetName: mirror.escrowParams.assetName,
+    releaseAddress,
+    assetPolicyId: "",
+    assetName: "",
     amount,
     claimants: mirror.escrowParams.claimants,
     payerAddress,
     expiry: mirror.escrowParams.expiry,
   });
-  const script = invoiceEscrowScript(ref);
   const value = Object.fromEntries(
-    escrowLockValue(
-      mirror.escrowParams.assetPolicyId,
-      mirror.escrowParams.assetName,
-      amount,
-      2_000_000n,
-    ).map((a) => [a.unit, BigInt(a.quantity)]),
+    escrowLockValue("", "", amount, 2_000_000n).map((a) => [a.unit, BigInt(a.quantity)]),
   ) as Record<string, bigint>;
   return {
     parts: [invoiceEscrowLockOutput({ script, datum, value })],
     terms: {
-      releaseAddress: mirror.escrowParams.releaseAddress,
+      releaseAddress,
       claimants: mirror.escrowParams.claimants,
       expiry: mirror.escrowParams.expiry,
       amountLovelace: amount.toString(),
       payerAddress,
-      scriptAddress: invoiceEscrowAddress(script, 0),
+      scriptAddress,
     },
   };
 }
@@ -162,7 +317,7 @@ function lovelaceAmountOf(invoice: StoredInvoice): bigint {
     .reduce((s, a) => s + BigInt(a.quantity), 0n);
 }
 
-/** Claim escrow to the team wallet address (member claimant signs). */
+/** Claim escrow to the datum release address (any one claimant member signs). */
 export async function claimEscrow(input: {
   entry: RegistryEntry;
   invoice: StoredInvoice;
@@ -170,22 +325,42 @@ export async function claimEscrow(input: {
   claimant: BrowserWallet;
   claimantKeyHash: string;
 }): Promise<string> {
+  if (input.invoice.status !== "sent" && input.invoice.status !== "partially_paid") {
+    throw new Error(`invoice is ${input.invoice.status} — escrow claim only applies to sent/partially-paid invoices`);
+  }
   const ref = protocolSettingsRef();
   if (!ref) throw new Error("protocol settings not configured");
   const expiry = input.invoice.escrow?.expiry ?? 0;
-  if (!expiry) throw new Error("invoice has no escrow expiry recorded");
-  const found = await findEscrowUtxo(input.provider, input.invoice.id);
-  if (!found) throw new Error("no live escrow UTxO found for this invoice on-chain");
+  const releaseAddress = input.invoice.escrow?.releaseAddress;
+  if (!expiry || !releaseAddress) throw new Error("invoice has no escrow expiry/release recorded");
+  if (releaseAddress === input.entry.walletAddress) {
+    throw new Error("release address is the wallet script address — refusing (would brick funds)");
+  }
+  let releaseKH: string | undefined;
+  try {
+    releaseKH = deserializeAddress(releaseAddress).pubKeyHash;
+  } catch {
+    releaseKH = undefined;
+  }
+  if (!releaseKH || !/^[0-9a-f]{56}$/i.test(releaseKH)) {
+    throw new Error("escrow release address must be a key wallet address");
+  }
+  const memberHashes = input.entry.members.map((m) => m.keyHash).filter((h): h is string => !!h);
+  if (!memberHashes.includes(input.claimantKeyHash)) {
+    throw new Error("claimant wallet is not a team member");
+  }
+  const amount = lovelaceAmountOf(input.invoice);
+  const found = await findEscrowUtxo(input.provider, input.invoice.id, {
+    amountLovelace: amount,
+    expiry,
+    releaseKeyHash: releaseKH,
+  });
+  if (!found) throw new Error("no live escrow UTxO matching this invoice's datum terms on-chain");
   const now = await chainNowMs(input.provider);
   if (now > expiry - 1_000) throw new Error("escrow already expired — claimant path closed (refund only)");
   const settingsUtxo = await findSettingsUtxo(input.provider, ref);
   if (!settingsUtxo) throw new Error("protocol settings UTxO not found on chain");
   const script = invoiceEscrowScript(ref);
-  const releaseAddress = input.invoice.escrow?.releaseAddress;
-  if (!releaseAddress) throw new Error("invoice has no escrow release address recorded");
-  if (releaseAddress === input.entry.walletAddress) {
-    throw new Error("release address is the wallet script address — refusing (would brick funds)");
-  }
   const parts = [
     ...claimInvoiceEscrowParts({
       script,
@@ -194,7 +369,7 @@ export async function claimEscrow(input: {
       releaseAddress,
       assetPolicyId: "",
       assetName: "",
-      amount: lovelaceAmountOf(input.invoice),
+      amount,
       signerKeyHash: input.claimantKeyHash,
     }),
     validity({ from: now, until: Math.min(expiry - 1_000, now + 300_000) }),
@@ -202,22 +377,51 @@ export async function claimEscrow(input: {
   return buildSignSubmit(parts, input.claimant, input.provider);
 }
 
-/** Refund escrow to the pinned payer after expiry. */
+/** Refund escrow per the datum payer branch (key / script / anonymous-refused). */
 export async function refundEscrow(input: {
   invoiceId: string;
   expiry: number;
   amountLovelace: bigint;
-  payerAddress: string;
-  payerKeyHash?: string;
+  releaseKeyHash: string;
   payer: BrowserWallet;
   provider: ChainProvider;
 }): Promise<string> {
   const ref = protocolSettingsRef();
   if (!ref) throw new Error("protocol settings not configured");
-  const found = await findEscrowUtxo(input.provider, input.invoiceId);
-  if (!found) throw new Error("no live escrow UTxO found for this invoice on-chain");
+  const found = await findEscrowUtxo(input.provider, input.invoiceId, {
+    amountLovelace: input.amountLovelace,
+    expiry: input.expiry,
+    releaseKeyHash: input.releaseKeyHash,
+  });
+  if (!found) throw new Error("no live escrow UTxO matching the invoice datum terms on-chain");
+  const datum = found.datum;
   const now = await chainNowMs(input.provider);
   if (now <= input.expiry) throw new Error("escrow has not expired yet — refund locked until expiry");
+
+  const payerAddr = await input.payer.getChangeAddress();
+  let payerAddress: string;
+  let signerKeyHash: string | undefined;
+  if (datum.payer.kind === "none") {
+    throw new Error(
+      "anonymous-payer escrow: this UI refuses to race the refund — trigger it from your own wallet tooling",
+    );
+  } else if (datum.payer.kind === "key") {
+    let connectedKH: string | undefined;
+    try {
+      connectedKH = deserializeAddress(payerAddr).pubKeyHash;
+    } catch {
+      connectedKH = undefined;
+    }
+    if (!connectedKH || connectedKH.toLowerCase() !== datum.payer.keyHash.toLowerCase()) {
+      throw new Error("connected wallet is not the pinned payer for this escrow");
+    }
+    signerKeyHash = connectedKH;
+    payerAddress = payerAddr;
+  } else {
+    payerAddress = scriptEnterpriseAddress(datum.payer.scriptHash);
+    signerKeyHash = undefined;
+  }
+
   const settingsUtxo = await findSettingsUtxo(input.provider, ref);
   if (!settingsUtxo) throw new Error("protocol settings UTxO not found on chain");
   const script = invoiceEscrowScript(ref);
@@ -226,11 +430,11 @@ export async function refundEscrow(input: {
       script,
       escrowUtxo: found.utxo,
       settingsUtxo,
-      payerAddress: input.payerAddress,
+      payerAddress,
       assetPolicyId: "",
       assetName: "",
       amount: input.amountLovelace,
-      signerKeyHash: input.payerKeyHash,
+      signerKeyHash,
     }),
     validity({
       from: input.expiry + 1,

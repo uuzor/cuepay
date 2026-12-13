@@ -16,7 +16,9 @@ import {
   voidCeremony,
   type StoredCeremony,
 } from "@/lib/ceremonies-store";
-import { clientDb } from "@/lib/firebase";
+import { clientAuth, clientDb } from "@/lib/firebase";
+import { loadEntries, saveEntries } from "@/lib/deployments-store";
+import { syncTeamToFirestore } from "@/lib/teams-store";
 import {
   markRequestsExecuted,
   unqueueRequestsForBatch,
@@ -49,7 +51,57 @@ export default function CeremonyPage({
   const [wallets, setWallets] = useState<{ id: string; name: string }[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const recoveredRef = useRef<string>("");
+  const postHookRef = useRef<string>("");
+
+  /** Post-finalize side effects keyed by action type (idempotent per ceremony). */
+  async function postFinalizeHooks(cer: StoredCeremony) {
+    const guard = `${cer.id}:${cer.actionType}`;
+    if (postHookRef.current === guard) return;
+    postHookRef.current = guard;
+    try {
+      if (cer.actionType === "settings-apply") {
+        const token = (await clientAuth().currentUser?.getIdToken()) ?? null;
+        if (!token) throw new Error("no wallet session to authorize membership sync");
+        const res = await fetch("/api/team-membership-sync", {
+          method: "POST",
+          headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+          body: JSON.stringify({ ceremonyId: cer.id, teamId }),
+        });
+        const data = (await res.json().catch(() => ({}))) as {
+          error?: string;
+          members?: { label: string; address: string; keyHash: string; role: string }[];
+          config?: { threshold: number };
+        };
+        if (!res.ok) throw new Error(data.error ?? "membership sync failed");
+        if (data.members && data.config) {
+          saveEntries(
+            loadEntries().map((e) =>
+              e.walletHash === teamId
+                ? { ...e, members: data.members!, threshold: data.config!.threshold }
+                : e,
+            ),
+          );
+        }
+        setNotice("Governance applied on-chain and workspace membership synced.");
+      } else if (cer.actionType === "update-allowlist" && cer.newAllowlistRecipients && entry) {
+        const updated = { ...entry, allowlistRecipients: cer.newAllowlistRecipients };
+        saveEntries(loadEntries().map((e) => (e.walletHash === teamId ? updated : e)));
+        await syncTeamToFirestore(updated).catch(() => {});
+        setNotice("Allowlist updated on-chain and recorded in the workspace.");
+      } else if (cer.actionType === "close-wallet" && entry) {
+        const updated = { ...entry, status: "closed" as const };
+        saveEntries(loadEntries().map((e) => (e.walletHash === teamId ? updated : e)));
+        await syncTeamToFirestore(updated).catch(() => {});
+        setNotice("Wallet closed on-chain; workspace entry marked closed.");
+      }
+    } catch (e) {
+      setNotice(
+        `Transaction is on-chain, but a workspace follow-up failed (${e instanceof Error ? e.message : "unknown"}) — retry by reopening this ceremony.`,
+      );
+    }
+  }
 
   useEffect(() => {
     setTeamId(new URLSearchParams(window.location.search).get("team") ?? "");
@@ -104,6 +156,7 @@ export default function CeremonyPage({
             me,
           );
         }
+        await postFinalizeHooks(ceremony);
       } catch (e) {
         setError(
           `Recovery check failed (${e instanceof Error ? e.message : "tx not confirmed yet"}) — if the tx was submitted this ceremony will finalize once the chain shows it.`,
@@ -168,7 +221,10 @@ export default function CeremonyPage({
       }
       const provider = createChainProvider();
       let freshRef: string;
-      if (fresh.actionType.startsWith("settings-")) {
+      const refKind =
+        fresh.targetRefKind ??
+        (fresh.actionType.startsWith("settings-") ? "settings" : "wallet");
+      if (refKind === "settings") {
         const { fetchLiveSettings } = await import("@/lib/settings-execute");
         const live = await fetchLiveSettings(entry, provider);
         freshRef = `${live.utxo.input.txHash}#${live.utxo.input.outputIndex}`;
@@ -195,6 +251,7 @@ export default function CeremonyPage({
           me,
         );
       }
+      await postFinalizeHooks(fresh);
     } catch (e) {
       setError(e instanceof Error ? e.message : "submission failed");
     } finally {
@@ -250,6 +307,8 @@ export default function CeremonyPage({
         {ceremony.txHash && (
           <p className="mt-3 font-mono text-xs text-[#737871]">tx: {ceremony.txHash}</p>
         )}
+        {notice && <p className="mt-2 text-sm text-[#2e5b1e]">{notice}</p>}
+        {notice && <p className="mt-2 text-sm text-[#2e5b1e]">{notice}</p>}
         {error && <p className="mt-3 text-sm text-[#b3261e]">{error}</p>}
         {expired && (
           <div className="mt-3 rounded-xl border border-[#e8c9c9] bg-[#fdf0f0] px-4 py-3 text-sm">

@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { BrowserWallet } from "@meshsdk/wallet";
 import type { TxWallet } from "@meshsdk/core";
 import {
+  approvalCount,
   canApprove,
   lovelaceOf,
   requiredApprovals,
@@ -58,11 +59,13 @@ export default function RequestDetailPage({ params }: { params: Promise<{ id: st
 
   useEffect(() => {
     if (!entry) return;
-    return subscribeRequest(entry.walletHash, id, setReq);
+    return subscribeRequest(entry.walletHash, id, setReq, (msg) =>
+      setError(`request subscription failed: ${msg}`),
+    );
   }, [entry, id]);
 
   const required = req && entry ? requiredApprovals(teamPolicy(entry), req) : 0;
-  const approvals = req?.approvals.filter((a) => a.decision === "approve").length ?? 0;
+  const approvals = req ? approvalCount(req) : 0;
   const myRole = entry && keyHash ? memberRoleOf(entry, keyHash) : "employee";
   const isMaker = !!req && !!keyHash && req.requestedBy === keyHash;
   const canDecide =

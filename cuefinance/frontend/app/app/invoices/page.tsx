@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import { invoicesToCsv, lovelaceOf, parseInvoicesCsv } from "cuefinance-off-chain";
 
 import {
+  loadInvoiceDoc,
   subscribeInvoices,
   toDomainInvoice,
   type StoredInvoice,
@@ -67,11 +68,21 @@ export default function InvoicesPage() {
     try {
       const parsed = parseInvoicesCsv(csvText);
       if (parsed.length === 0) throw new Error("no invoice rows found");
+      for (const inv of parsed) {
+        for (const a of inv.amount) {
+          if (!/^\d+$/.test(a.quantity) || BigInt(a.quantity) <= 0n) {
+            throw new Error(`invoice ${inv.id}: quantity must be a positive integer`);
+          }
+        }
+        const existing = await loadInvoiceDoc(team.walletHash, inv.id);
+        if (existing) throw new Error(`invoice ${inv.id} already exists — refusing partial import`);
+      }
       const col = collection(clientDb(), "teams", team.walletHash, "invoices");
       const memberKeyHashes = team.members.map((m) => m.keyHash).filter((h): h is string => !!h);
       for (const inv of parsed) {
         const stored: StoredInvoice = {
           ...inv,
+          createdAt: Date.now(),
           teamId: team.walletHash,
           walletLabel: walletLabelOf(team),
           status: "draft",
@@ -137,7 +148,7 @@ export default function InvoicesPage() {
       {showImport && (
         <div className="space-y-2 rounded-2xl border border-[#e4e7e2] bg-white p-4">
           <p className="text-xs text-[#737871]">
-            Columns: id,team_id,wallet_label,number,client_id,client_label,client_email,client_address,unit,quantity,status,due_at,memo — one row per asset; imports land as drafts.
+            Columns: id,number,team_id,wallet_label,client_id,client_label,client_email,status,unit,quantity,due_at,tx_hash — one row per asset; imports land as drafts (status/amounts from the file are reset).
           </p>
           <textarea
             className="h-28 w-full rounded-lg border border-[#d8ddd4] px-3 py-2 font-mono text-xs"
