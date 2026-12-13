@@ -170,6 +170,7 @@ hosting/persistence layers around existing builders.
 | F3 | Batch + payroll (CSV import, chunked signing rounds, re-run no-op in UI) | 5-employee payroll paid from UI; duplicate run blocked |
 | F4 | Invoices + payer page (deposit settlement; escrow lock/claim/refund) | Invoice issued→paid via metadata deposit; escrow claim path in UI |
 | F5 | Settings: tiers editor, rotation wizard (native migration + plutus in-place), audit view | Rotation rehearsed from UI on devnet |
+| F1b (next) | **Wallets page** (see §12) | Wizard-created wallets listed with live chain balances/config; deposit executes for real from the page |
 
 ## 9. Design direction
 
@@ -203,3 +204,71 @@ hosting/persistence layers around existing builders.
 Marketing site beyond the landing route, mobile apps, email notifications
 (approver pings are in-app inbox first), bank/fiat rails, card controls,
 accounting integrations — all post-MVP or out of scope per `Build.md` §6.
+
+## 12. Next page plan — Wallets (F1b), wiring against the smart contract
+
+**Selection rationale.** The wizard now creates real wallets, but nothing
+shows or manages them afterwards. Wallets is the right next page because it
+is the only dashboard surface that is *fully wireable today with no
+backend (B1–B4)*: deployments persist client-side, balances/config are
+chain reads, and deposit needs a single payer signature. Overview depends
+on wallet data anyway; Requests (F2) needs the signing-coordinator backend
+to be meaningful version 1.
+
+**Route & component split** (extracted `Wallets`/`WalletCard`/`WalletMini`
+become presentational, fed by view models):
+
+```
+app/wallets/page.tsx                     route (list + selected detail)
+components/wallets/wallet-list.tsx       cards grid (extracted WalletCard shape)
+components/wallets/wallet-detail.tsx     balance, quorum, policy, deposit
+components/wallets/deposit-dialog.tsx    reused by wizard Step 4 (extracted shared helper)
+lib/deployments-store.ts                 localStorage registry (wizard writes, page reads)
+lib/onchain-reads.ts                     provider reads + datum decoders + view-model mapping
+```
+
+**Data wiring (no backend):**
+
+1. **Registry:** wizard Step 3 completion appends
+   `{id, workspaceName, governance, template, settingsDeployment|plutusSettingsDeployment,
+   walletDeployment|plutusWalletDeployment, settingsPolicyId, walletAddress}`
+   to `localStorage["cuefinance-deployments-v1"]` (same JSON shape B1 will
+   persist server-side later). Empty registry → empty state with
+   “Create a wallet” CTA to `/wizard`.
+2. **Chain reads** (client provider via `createChainProvider()` in
+   `lib/wizard-execute.ts`, refreshed on mount + every 15s + after deposit):
+   wallet UTxO by NFT unit (`fetchAddressUTxOs` + NFT filter) → lovelace +
+   asset balances; Settings UTxO (`findSettingsUtxo`) →
+   `decodeTeamSettingsUtxo` → live quorum (members short-hashes, threshold);
+   wallet datum decode (`deserializeDatum` on `plutusData`) → spenders list;
+   period state (`spendingPeriodState` entry) → spent-this-period vs cap.
+3. **View model** `WalletView {id,name,template,address,governance,quorum,
+   balances,policy:{spenders:[{kind,label,state?}]},period?}` — pure mapping
+   function (unit-tested, see Verification).
+
+**Actions wired in this slice:**
+
+- **Deposit (real):** shared helper extracted from wizard Step 4 —
+  payer `BrowserWallet` select → build (`depositTeamWalletParts` native /
+  `walletDepositParts` plutus, datum = **decoded current on-chain datum** so
+  advanced period state is preserved byte-for-byte) → sign → submit →
+  `waitForTxOnChain` → refresh. No quorum needed (open depositors).
+- **Copy address, view on explorer-less devnet note** (tx hashes link to
+  `NEXT_PUBLIC_INDEXER_URL` txs endpoint when configured).
+- **Deferred (next slices):** UpdatePermissions (swap spender instances) and
+  Close — both need the signing ceremony with settings reference input;
+  hooks (`lib/wizard-execute` patterns) already exist, UI lands with F2
+  ceremony reuse. Page shows them as disabled “Phase 2” actions with the
+  quorum they would require, never as fake buttons.
+
+**States:** loading skeletons · no-deployments empty state · provider
+unreachable banner (env hint) · wallet-not-found (devnet reset) ·
+indexer-lag refresh-after-deposit.
+
+**Verification plan:** (1) vitest unit tests for view-model mapping +
+datum decoding fixtures (frontend gets a minimal vitest setup);
+(2) `just -f frontend/Justfile build` + route smokes;
+(3) manual devnet browser pass: create workspace via wizard → wallets page
+shows live balance/config → deposit 10 ADA from page → balance +10 ADA.
+Browser-extension signing remains manual-only in this sandbox (builders
+identical to proven devnet suites).
