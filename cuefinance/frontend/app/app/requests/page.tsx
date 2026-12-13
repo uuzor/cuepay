@@ -1,10 +1,13 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { lovelaceOf, requiredApprovals } from "cuefinance-off-chain";
 
+import { createBatchForRequests } from "@/lib/batches-store";
 import {
+  requestToDomain,
   subscribeRequests,
   teamPolicy,
   type StoredRequest,
@@ -23,11 +26,15 @@ function fmtAda(lovelace: bigint): string {
 }
 
 export default function RequestsPage() {
+  const router = useRouter();
   const entries = useRegistry();
   const { team } = useSelectedTeam(entries);
   const [keyHash, setKeyHash] = useState<string | null>(null);
   const [requests, setRequests] = useState<StoredRequest[]>([]);
   const [tab, setTab] = useState<Tab>("all");
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [batchBusy, setBatchBusy] = useState(false);
+  const [batchError, setBatchError] = useState<string | null>(null);
 
   useEffect(() => {
     void currentWalletKeyHash().then(setKeyHash);
@@ -46,6 +53,22 @@ export default function RequestsPage() {
       return r.status === tab;
     });
   }, [requests, tab, team]);
+
+  async function createBatchFromSelection() {
+    if (!team || !keyHash) return;
+    setBatchBusy(true);
+    setBatchError(null);
+    try {
+      const domain = requests.filter((r) => selected.has(r.id)).map(requestToDomain);
+      const created = await createBatchForRequests(team, domain, keyHash, { onlyIds: selected });
+      if (!created) throw new Error("Nothing eligible — selected lines must be approved and not yet queued.");
+      router.push(`/app/batches/${created.id}?team=${team.walletHash}`);
+    } catch (e) {
+      setBatchError(e instanceof Error ? e.message : "batch creation failed");
+    } finally {
+      setBatchBusy(false);
+    }
+  }
 
   if (!team) {
     return <p className="text-sm text-[#737871]">No team selected. Create a wallet first.</p>;
@@ -74,10 +97,22 @@ export default function RequestsPage() {
             </button>
           ))}
         </div>
-        <Link href="/app/requests/new" className="rounded-full bg-[#163300] px-4 py-2 text-sm font-medium text-white">
-          New request
-        </Link>
+        <span className="flex items-center gap-2">
+          {selected.size > 0 && (
+            <button
+              disabled={batchBusy}
+              onClick={() => void createBatchFromSelection()}
+              className="rounded-full border border-[#163300] px-4 py-2 text-sm font-medium disabled:opacity-50"
+            >
+              {batchBusy ? "Claiming…" : `Batch execute (${selected.size})`}
+            </button>
+          )}
+          <Link href="/app/requests/new" className="rounded-full bg-[#163300] px-4 py-2 text-sm font-medium text-white">
+            New request
+          </Link>
+        </span>
       </div>
+      {batchError && <p className="text-sm text-[#b3261e]">{batchError}</p>}
 
       <div className="overflow-hidden rounded-2xl border border-[#e4e7e2] bg-white">
         {visible.length === 0 ? (
@@ -85,8 +120,21 @@ export default function RequestsPage() {
         ) : (
           <ul className="divide-y divide-[#eef0ea]">
             {visible.map((r) => (
-              <li key={r.id}>
-                <Link href={`/app/requests/${r.id}`} className="flex items-center justify-between gap-4 px-5 py-3 hover:bg-[#f7f9f4]">
+              <li key={r.id} className="flex items-center gap-3 px-5 py-3 hover:bg-[#f7f9f4]">
+                {r.status === "approved" && (
+                  <input
+                    type="checkbox"
+                    aria-label={`select ${r.counterparty.label}`}
+                    checked={selected.has(r.id)}
+                    onChange={(e) => {
+                      const next = new Set(selected);
+                      if (e.target.checked) next.add(r.id);
+                      else next.delete(r.id);
+                      setSelected(next);
+                    }}
+                  />
+                )}
+                <Link href={`/app/requests/${r.id}`} className="flex flex-1 items-center justify-between gap-4">
                   <span className="min-w-0">
                     <span className="block truncate font-medium">{r.counterparty.label}</span>
                     <span className="block text-xs text-[#737871]">
