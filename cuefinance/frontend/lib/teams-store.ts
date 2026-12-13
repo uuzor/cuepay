@@ -103,8 +103,11 @@ export async function syncLocalEntries(
       }
     }
     const byHash = new Map(remote.map((e) => [e.walletHash, e]));
+    // Local entries win same-hash conflicts (they were just pushed up when
+    // they differed) — a stale/poisoned remote copy never overwrites the
+    // owner's registry silently.
     for (const entry of local) {
-      if (!byHash.has(entry.walletHash)) byHash.set(entry.walletHash, entry);
+      byHash.set(entry.walletHash, entry);
     }
     return [...byHash.values()].sort((a, b) => a.createdAt - b.createdAt);
   } catch (e) {

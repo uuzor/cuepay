@@ -181,14 +181,16 @@ export async function claimRequestsForBatch(
   ids: string[],
   batchId: string,
   by: string,
-): Promise<boolean> {
+): Promise<PaymentRequest[] | null> {
   requireConfigured();
   const policy = teamPolicy(entry);
   const col = requestsCol(entry.walletHash);
+  let claimed: PaymentRequest[] = [];
   try {
     await runTransaction(clientDb(), async (tx) => {
       const snaps = await Promise.all(ids.map((id) => tx.get(doc(col, id))));
       const updates: StoredRequest[] = [];
+      claimed = [];
       for (let i = 0; i < ids.length; i++) {
         const snap = snaps[i]!;
         if (!snap.exists()) throw new Error(`request ${ids[i]} not found`);
@@ -197,6 +199,7 @@ export async function claimRequestsForBatch(
         if (domain.status !== "approved" || !isApproved(domain, policy)) {
           throw new Error(`request ${ids[i]} is not approved (status ${domain.status})`);
         }
+        claimed.push(domain);
         updates.push({
           ...domain,
           status: "queued",
@@ -207,10 +210,10 @@ export async function claimRequestsForBatch(
       }
       for (const u of updates) tx.set(doc(col, u.id), u);
     });
-    return true;
+    return claimed;
   } catch (e) {
     console.warn("[requests-store] batch claim failed:", e instanceof Error ? e.message : e);
-    return false;
+    return null;
   }
 }
 
@@ -255,8 +258,15 @@ export async function markRequestsExecuted(
       const snap = snaps[i]!;
       if (!snap.exists()) continue;
       const cur = snap.data() as StoredRequest;
-      if (cur.status === "executed") continue;
-      if (cur.batchId !== batchId) continue;
+      if (cur.status === "executed") {
+        if (cur.executedTxHash === txHash) continue; // idempotent re-mark
+        throw new Error(`request ${ids[i]} already executed under a different tx`);
+      }
+      if (cur.status !== "queued" || cur.batchId !== batchId) {
+        throw new Error(
+          `request ${ids[i]} is not queued under batch ${batchId} (status ${cur.status})`,
+        );
+      }
       tx.set(doc(col, ids[i]!), {
         ...cur,
         status: "executed",
@@ -280,6 +290,7 @@ export function subscribeRequests(
   teamId: string,
   keyHash: string,
   cb: (reqs: StoredRequest[]) => void,
+  onError?: (message: string) => void,
 ): Unsubscribe {
   requireConfigured();
   const q = query(requestsCol(teamId), where("memberKeyHashes", "array-contains", keyHash));
@@ -291,7 +302,10 @@ export function subscribeRequests(
           .map((d) => d.data() as StoredRequest)
           .sort((a, b) => b.createdAt - a.createdAt),
       ),
-    (e) => console.warn("[requests-store] subscription error:", e.message),
+    (e) => {
+      console.warn("[requests-store] subscription error:", e.message);
+      onError?.(e.message);
+    },
   );
 }
 
@@ -299,10 +313,13 @@ export function subscribeRequest(
   teamId: string,
   id: string,
   cb: (req: StoredRequest | null) => void,
+  onError?: (message: string) => void,
 ): Unsubscribe {
   requireConfigured();
-  return onSnapshot(doc(requestsCol(teamId), id), (snap) =>
-    cb(snap.exists() ? (snap.data() as StoredRequest) : null),
+  return onSnapshot(
+    doc(requestsCol(teamId), id),
+    (snap) => cb(snap.exists() ? (snap.data() as StoredRequest) : null),
+    (e) => onError?.(e.message),
   );
 }
 

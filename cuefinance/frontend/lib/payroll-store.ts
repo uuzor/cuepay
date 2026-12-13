@@ -14,8 +14,10 @@ import {
   setDoc,
   updateDoc,
   where,
+  writeBatch,
   type Unsubscribe,
 } from "firebase/firestore";
+import { deserializeAddress } from "@meshsdk/core";
 import type { Asset } from "@meshsdk/core";
 import {
   createPayrollRunRequests,
@@ -68,6 +70,18 @@ export async function upsertEmployee(
   emp: { id: string; label: string; address: string; defaultAmount: Asset[]; active?: boolean },
 ): Promise<void> {
   requireConfigured();
+  if (!/^[A-Za-z0-9._-]+$/.test(emp.id)) throw new Error("employee id may only contain letters, digits, dot, underscore, dash");
+  if (!emp.label.trim()) throw new Error("employee label is required");
+  try {
+    deserializeAddress(emp.address.trim());
+  } catch {
+    throw new Error(`employee ${emp.id}: payout address is not valid bech32`);
+  }
+  for (const a of emp.defaultAmount) {
+    if (!/^\d+$/.test(a.quantity) || BigInt(a.quantity) <= 0n) {
+      throw new Error(`employee ${emp.id}: default amount quantity must be a positive integer`);
+    }
+  }
   const clean: EmployeeDoc = {
     id: emp.id,
     label: emp.label,
@@ -113,13 +127,16 @@ export async function createPayrollRunDocs(
   });
   const col = collection(clientDb(), "teams", entry.walletHash, "requests");
   const memberKeyHashes = memberKeyHashesOf(entry);
+  // Atomic writeBatch: a mid-loop failure cannot leave a partial run.
+  const batch = writeBatch(clientDb());
   for (const req of domain) {
     const stored: StoredRequest = {
       ...req,
       memberKeyHashes,
       history: [{ at: Date.now(), by: makerKeyHash, event: "created", detail: runId }],
     };
-    await setDoc(doc(col, req.id), stored);
+    batch.set(doc(col, req.id), stored);
   }
+  await batch.commit();
   return { runId, requestIds: domain.map((r) => r.id) };
 }

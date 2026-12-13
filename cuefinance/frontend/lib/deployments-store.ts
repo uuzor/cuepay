@@ -72,15 +72,31 @@ export function isValidRegistryEntry(x: unknown): x is RegistryEntry {
   if (typeof e.threshold !== "number" || !Number.isInteger(e.threshold) || e.threshold < 1) return false;
   if (typeof e.createdAt !== "number") return false;
   if (!Array.isArray(e.members) || e.members.length === 0) return false;
+  const ROLES = new Set(["admin", "finance-manager", "approver", "accountant", "employee"]);
+  const seenHashes = new Set<string>();
   for (const m of e.members as unknown[]) {
     if (typeof m !== "object" || m === null) return false;
     const mm = m as Record<string, unknown>;
     if (typeof mm.label !== "string" || typeof mm.address !== "string") return false;
-    if (mm.keyHash !== null && (typeof mm.keyHash !== "string" || !HASH56.test(mm.keyHash))) return false;
-    if (typeof mm.role !== "string") return false;
+    // Member keyHash must be exactly the hash derived from its address.
+    const derived = keyHashOfAddress(mm.address as string);
+    if (!derived || mm.keyHash !== derived) return false;
+    if (seenHashes.has(derived)) return false;
+    seenHashes.add(derived);
+    if (typeof mm.role !== "string" || !ROLES.has(mm.role)) return false;
   }
-  if (e.governance === "native" && (!e.walletDeployment || !e.settingsDeployment)) return false;
-  if (e.governance === "plutus" && (!e.plutusWalletDeployment || !e.plutusSettingsDeployment)) return false;
+  if ((e.threshold as number) > (e.members as unknown[]).length) return false;
+  const seedOk = (d: unknown): boolean =>
+    typeof d === "object" &&
+    d !== null &&
+    typeof (d as { seedUtxo?: { txHash?: unknown } }).seedUtxo?.txHash === "string" &&
+    /^[0-9a-f]{64}$/i.test((d as { seedUtxo: { txHash: string } }).seedUtxo.txHash);
+  if (e.governance === "native" && (!seedOk(e.walletDeployment) || !seedOk(e.settingsDeployment))) return false;
+  if (
+    e.governance === "plutus" &&
+    (!seedOk(e.plutusWalletDeployment) || !seedOk(e.plutusSettingsDeployment))
+  )
+    return false;
   return true;
 }
 

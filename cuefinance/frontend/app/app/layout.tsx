@@ -15,6 +15,7 @@ const NAV = [
   { href: "/app/approvals", label: "Approvals" },
   { href: "/app/payroll", label: "Payroll" },
   { href: "/app/invoices", label: "Invoices" },
+  { href: "/app/clients", label: "Clients" },
   { href: "/app/team", label: "Team" },
   { href: "/app/settings", label: "Settings" },
 ];

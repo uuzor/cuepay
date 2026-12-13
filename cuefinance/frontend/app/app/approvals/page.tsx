@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
-import { canApprove, lovelaceOf, requiredApprovals } from "cuefinance-off-chain";
+import { approvalCount, canApprove, lovelaceOf, requiredApprovals } from "cuefinance-off-chain";
 
 import {
   decideRequestDoc,
@@ -41,12 +41,21 @@ export default function ApprovalsPage() {
   const actionable = useMemo(() => {
     if (!team || !keyHash || !canApprove(myRole)) return [];
     return requests.filter(
-      (r) => r.status === "submitted" && r.requestedBy !== keyHash,
+      (r) =>
+        r.status === "submitted" &&
+        r.requestedBy !== keyHash &&
+        !r.approvals.some((a) => a.approverKeyHash === keyHash),
     );
   }, [requests, team, keyHash, myRole]);
 
   async function decide(req: StoredRequest, decision: "approve" | "reject") {
     if (!team || !keyHash) return;
+    let reason: string | undefined;
+    if (decision === "reject") {
+      const entered = window.prompt("Rejection reason (optional)");
+      if (entered === null) return; // cancelled — do not reject
+      reason = entered.trim() || undefined;
+    }
     setBusyId(req.id);
     try {
       await decideRequestDoc(team, req.id, {
@@ -54,10 +63,7 @@ export default function ApprovalsPage() {
         role: myRole,
         at: Date.now(),
         decision,
-        reason:
-          decision === "reject"
-            ? window.prompt("Rejection reason (optional)") ?? undefined
-            : undefined,
+        reason,
       });
     } catch (e) {
       window.alert(e instanceof Error ? e.message : "decision failed");
@@ -95,7 +101,7 @@ export default function ApprovalsPage() {
                   </Link>
                   <span className="block text-xs text-[#737871]">
                     {r.kind} · {fmtAda(lovelaceOf(r.amount))} ·{" "}
-                    {r.approvals.filter((a) => a.decision === "approve").length}/
+                    {approvalCount(r)}/
                     {requiredApprovals(teamPolicy(team), r)} approvals
                   </span>
                 </span>

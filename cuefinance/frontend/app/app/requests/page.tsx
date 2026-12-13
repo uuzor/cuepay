@@ -60,9 +60,14 @@ export default function RequestsPage() {
     setBatchError(null);
     try {
       const domain = requests.filter((r) => selected.has(r.id)).map(requestToDomain);
-      const created = await createBatchForRequests(team, domain, keyHash, { onlyIds: selected });
-      if (!created) throw new Error("Nothing eligible — selected lines must be approved and not yet queued.");
-      router.push(`/app/batches/${created.id}?team=${team.walletHash}`);
+      const result = await createBatchForRequests(team, domain, keyHash, { onlyIds: selected });
+      if (!result) throw new Error("Nothing eligible — selected lines must be approved and not yet queued.");
+      if (result.skipped.length > 0) {
+        window.alert(
+          `Batch created skipping ${result.skipped.length} line(s):\n${result.skipped.map((s) => `• ${s.requestId.slice(0, 24)}… — ${s.reason}`).join("\n")}`,
+        );
+      }
+      router.push(`/app/batches/${result.batch.id}?team=${team.walletHash}`);
     } catch (e) {
       setBatchError(e instanceof Error ? e.message : "batch creation failed");
     } finally {
@@ -88,7 +93,10 @@ export default function RequestsPage() {
           {TABS.map((t) => (
             <button
               key={t}
-              onClick={() => setTab(t)}
+              onClick={() => {
+                setTab(t);
+                setSelected(new Set());
+              }}
               className={`rounded-full px-3 py-1.5 text-xs font-medium capitalize ${
                 tab === t ? "bg-[#163300] text-white" : "border border-[#d8ddd4] bg-white"
               }`}

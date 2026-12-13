@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { Asset } from "@meshsdk/core";
+import { deserializeAddress } from "@meshsdk/core";
 import { parsePayrollCsv, payrollLinesToCsv } from "cuefinance-off-chain";
 
 import {
@@ -60,6 +61,7 @@ export default function PayrollPage() {
   // Run launcher amounts per employee
   const [amounts, setAmounts] = useState<Record<string, string>>({});
   const [submitAll, setSubmitAll] = useState(true);
+  const [running, setRunning] = useState(false);
 
   useEffect(() => {
     void currentWalletKeyHash().then(setKeyHash);
@@ -88,11 +90,12 @@ export default function PayrollPage() {
       if (!empId.trim() || !empLabel.trim() || !empAddress.trim()) {
         throw new Error("employee id, name and address are required");
       }
+      const existing = employees.find((e) => e.id === empId.trim());
       await upsertEmployee(team, {
         id: empId.trim(),
         label: empLabel.trim(),
         address: empAddress.trim(),
-        defaultAmount: [],
+        defaultAmount: existing?.defaultAmount ?? [],
       });
       setEmpId("");
       setEmpLabel("");
@@ -102,10 +105,36 @@ export default function PayrollPage() {
     }
   }
 
+  function validateCsvLines(lines: CsvLine[]): string[] {
+    const errors: string[] = [];
+    for (const l of lines) {
+      if (!l.label.trim()) errors.push(`${l.employeeId}: label is required`);
+      try {
+        deserializeAddress(l.address.trim());
+      } catch {
+        errors.push(`${l.employeeId}: address is not valid bech32`);
+      }
+      for (const a of l.amount) {
+        if (!/^\d+$/.test(a.quantity) || BigInt(a.quantity) <= 0n) {
+          errors.push(`${l.employeeId}: quantity must be a positive integer`);
+        }
+      }
+      if (l.amount.length === 0) errors.push(`${l.employeeId}: no amount rows`);
+    }
+    return errors;
+  }
+
   function previewCsv() {
     setError(null);
     try {
-      setCsvPreview(parsePayrollCsv(csvText));
+      const lines = parsePayrollCsv(csvText);
+      const errs = validateCsvLines(lines);
+      if (errs.length > 0) {
+        setCsvPreview(null);
+        setError(`CSV problems: ${errs.slice(0, 5).join("; ")}${errs.length > 5 ? ` (+${errs.length - 5} more)` : ""}`);
+        return;
+      }
+      setCsvPreview(lines);
     } catch (e) {
       setCsvPreview(null);
       setError(e instanceof Error ? e.message : "CSV parse failed");
@@ -113,10 +142,14 @@ export default function PayrollPage() {
   }
 
   async function confirmImport() {
-    if (!team || !csvPreview) return;
+    if (!team) return;
     setError(null);
     try {
-      for (const line of csvPreview) {
+      // Re-parse at confirm time — never trust a stale preview.
+      const lines = parsePayrollCsv(csvText);
+      const errs = validateCsvLines(lines);
+      if (errs.length > 0) throw new Error(`CSV problems: ${errs.slice(0, 3).join("; ")}`);
+      for (const line of lines) {
         await upsertEmployee(team, {
           id: line.employeeId,
           label: line.label,
@@ -125,7 +158,7 @@ export default function PayrollPage() {
           active: true,
         });
       }
-      setNotice(`Imported ${csvPreview.length} employee(s) from CSV.`);
+      setNotice(`Imported ${lines.length} employee(s) from CSV.`);
       setShowImport(false);
       setCsvPreview(null);
       setCsvText("");
@@ -139,7 +172,7 @@ export default function PayrollPage() {
       {
         employeeId: "alice",
         label: "Alice Example",
-        address: "addr1...",
+        address: "addr_test1qz35l6vdqy60nagu5jx5fcpsyht5ll3hwlnk9myfctcdxtly75yqkrdf0fh9d6ckhw8j8z8d42gk5a3rqj0a22d8ql5q62jczw",
         amount: [{ unit: "lovelace", quantity: "2000000000" }],
       },
     ]);
@@ -153,7 +186,8 @@ export default function PayrollPage() {
   }
 
   async function createRun() {
-    if (!team || !keyHash) return;
+    if (!team || !keyHash || running) return;
+    setRunning(true);
     setError(null);
     setNotice(null);
     try {
@@ -177,11 +211,13 @@ export default function PayrollPage() {
             failed++;
           }
         }
-        if (failed > 0) setNotice(`${failed} line(s) could not be auto-submitted — submit them from the run page.`);
+        if (failed > 0) { const msg = `${failed} line(s) could not be auto-submitted — submit them from the run page.`; setNotice(msg); try { sessionStorage.setItem("cuefinance-payroll-flash", msg); } catch {} }
       }
       router.push(`/app/payroll/runs/${runId}`);
     } catch (e) {
       setError(e instanceof Error ? e.message : "could not create payroll run");
+    } finally {
+      setRunning(false);
     }
   }
 
@@ -220,7 +256,7 @@ export default function PayrollPage() {
             <textarea
               className={`${inputCls} h-32 w-full font-mono text-xs`}
               value={csvText}
-              onChange={(e) => setCsvText(e.target.value)}
+              onChange={(e) => { setCsvText(e.target.value); setCsvPreview(null); }}
               placeholder={"employee_id,label,address,unit,quantity\nemp-1,Alice,addr1...,lovelace,2000000000"}
             />
             <input
@@ -250,7 +286,7 @@ export default function PayrollPage() {
                   <li key={l.employeeId}>
                     <span className="font-medium">{l.label}</span>{" "}
                     <span className="text-[#737871]">
-                      ({l.employeeId}) · {l.amount.map((a) => `${a.quantity} ${a.unit === "lovelace" ? "lovelace" : a.unit.slice(0, 10) + "…"}`).join(", ")}
+                      ({l.employeeId}) · {l.address.slice(0, 18)}… · {l.amount.map((a) => `${a.quantity} ${a.unit === "lovelace" ? "lovelace" : a.unit.slice(0, 10) + "…"}`).join(", ")}
                     </span>
                   </li>
                 ))}
@@ -329,8 +365,8 @@ export default function PayrollPage() {
               <input type="checkbox" checked={submitAll} onChange={(e) => setSubmitAll(e.target.checked)} />
               Submit all lines for approval
             </label>
-            <button onClick={() => void createRun()} className="mt-3 rounded-full bg-[#163300] px-5 py-2.5 text-sm font-medium text-white">
-              Create payroll run
+            <button disabled={running} onClick={() => void createRun()} className="mt-3 rounded-full bg-[#163300] px-5 py-2.5 text-sm font-medium text-white disabled:opacity-50">
+              {running ? "Creating…" : "Create payroll run"}
             </button>
           </>
         )}

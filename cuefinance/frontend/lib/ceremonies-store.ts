@@ -13,11 +13,28 @@ import {
   onSnapshot,
   runTransaction,
   setDoc,
-  updateDoc,
   type Unsubscribe,
 } from "firebase/firestore";
 
 import { clientDb, firebaseConfigured } from "./firebase";
+import { bytesToHex, decodeCbor, hexToBytes } from "./wallet-auth-cose";
+
+/** Tx body bytes (first CBOR element) — witness-stripped identity of a tx. */
+export function txBodyHex(txHex: string): string {
+  const decoded = decodeCbor(hexToBytes(txHex));
+  if (!Array.isArray(decoded) || !(decoded[0] instanceof Uint8Array)) {
+    throw new Error("not a transaction CBOR");
+  }
+  return bytesToHex(decoded[0]);
+}
+
+/** Number of vkey witnesses in a tx CBOR (witness set map key 0). */
+export function witnessCount(txHex: string): number {
+  const decoded = decodeCbor(hexToBytes(txHex));
+  if (!Array.isArray(decoded) || !(decoded[1] instanceof Map)) return 0;
+  const vkeys = (decoded[1] as Map<unknown, unknown>).get(0);
+  return Array.isArray(vkeys) ? vkeys.length : 0;
+}
 
 export interface CeremonySubject {
   requestIds: string[];
@@ -41,9 +58,10 @@ export interface CeremonyDoc {
   requiredKeyHashes: string[];
   /** Distinct member key hashes that have partial-signed. */
   signatures: Record<string, { at: number }>;
-  status: "collecting" | "submitted" | "void";
+  status: "collecting" | "submitting" | "submitted" | "void";
   txHash?: string;
   voidReason?: string;
+  validUntil?: number;
   createdBy: string;
   createdAt: number;
   memberKeyHashes: string[];
@@ -79,18 +97,27 @@ export function subscribeCeremony(
   teamId: string,
   id: string,
   cb: (c: StoredCeremony | null) => void,
+  onError?: (message: string) => void,
 ): Unsubscribe {
   requireConfigured();
-  return onSnapshot(doc(ceremoniesCol(teamId), id), (snap) =>
-    cb(snap.exists() ? ({ ...(snap.data() as CeremonyDoc), id: snap.id }) : null),
+  return onSnapshot(
+    doc(ceremoniesCol(teamId), id),
+    (snap) => cb(snap.exists() ? ({ ...(snap.data() as CeremonyDoc), id: snap.id }) : null),
+    (e) => onError?.(e.message),
   );
 }
 
-/** Append one member's partial signature (chained currentTx) — transactional. */
+/**
+ * Append one member's partial signature — transactional with three checks:
+ * the append must build on the exact currentTx the signer saw (expected),
+ * the new tx body must equal the original unsigned body (no tampering),
+ * and the witness count must increase by exactly one.
+ */
 export async function appendSignature(
   teamId: string,
   ceremonyId: string,
   keyHash: string,
+  expectedCurrentTx: string,
   newCurrentTx: string,
 ): Promise<void> {
   requireConfigured();
@@ -101,6 +128,15 @@ export async function appendSignature(
     const cur = snap.data() as CeremonyDoc;
     if (cur.status !== "collecting") throw new Error(`ceremony is ${cur.status}`);
     if (cur.signatures[keyHash]) throw new Error("already signed");
+    if (cur.currentTx !== expectedCurrentTx) {
+      throw new Error("ceremony changed since you viewed it — re-sign the latest transaction");
+    }
+    if (txBodyHex(newCurrentTx) !== txBodyHex(cur.unsignedTx)) {
+      throw new Error("transaction body does not match the original unsigned transaction — refusing");
+    }
+    if (witnessCount(newCurrentTx) !== witnessCount(cur.currentTx) + 1) {
+      throw new Error("appended transaction does not add exactly one witness");
+    }
     tx.set(ref, {
       ...cur,
       currentTx: newCurrentTx,
@@ -115,26 +151,61 @@ export function ceremonyQuorumMet(c: CeremonyDoc): boolean {
   return c.requiredKeyHashes.every((k) => k in c.signatures);
 }
 
+/** Persist the submitted txHash immediately (collecting → submitting) so a crash before confirmation is recoverable. */
+export async function recordSubmittedTx(
+  teamId: string,
+  ceremonyId: string,
+  txHash: string,
+): Promise<void> {
+  requireConfigured();
+  const ref = doc(ceremoniesCol(teamId), ceremonyId);
+  await runTransaction(clientDb(), async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists()) throw new Error("ceremony not found");
+    const cur = snap.data() as CeremonyDoc;
+    if (cur.status === "submitted" && cur.txHash === txHash) return;
+    if (cur.status !== "collecting" && cur.status !== "submitting") {
+      throw new Error(`ceremony is ${cur.status}`);
+    }
+    tx.set(ref, { ...cur, status: "submitting", txHash });
+  });
+}
+
 export async function finalizeCeremony(
   teamId: string,
   ceremonyId: string,
   txHash: string,
 ): Promise<void> {
   requireConfigured();
-  await updateDoc(doc(ceremoniesCol(teamId), ceremonyId), {
-    status: "submitted",
-    txHash,
-  } satisfies Partial<CeremonyDoc>);
+  const ref = doc(ceremoniesCol(teamId), ceremonyId);
+  await runTransaction(clientDb(), async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists()) throw new Error("ceremony not found");
+    const cur = snap.data() as CeremonyDoc;
+    if (cur.status === "submitted") {
+      if (cur.txHash === txHash) return;
+      throw new Error("ceremony already submitted with a different tx");
+    }
+    if (cur.status === "void") throw new Error("ceremony is void");
+    tx.set(ref, { ...cur, status: "submitted", txHash });
+  });
 }
 
+/** Void only from collecting — a submitting/submitted ceremony may be on-chain. */
 export async function voidCeremony(
   teamId: string,
   ceremonyId: string,
   reason: string,
 ): Promise<void> {
   requireConfigured();
-  await updateDoc(doc(ceremoniesCol(teamId), ceremonyId), {
-    status: "void",
-    voidReason: reason,
-  } satisfies Partial<CeremonyDoc>);
+  const ref = doc(ceremoniesCol(teamId), ceremonyId);
+  await runTransaction(clientDb(), async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists()) throw new Error("ceremony not found");
+    const cur = snap.data() as CeremonyDoc;
+    if (cur.status !== "collecting") {
+      throw new Error(`cannot void ceremony in status ${cur.status}`);
+    }
+    tx.set(ref, { ...cur, status: "void", voidReason: reason });
+  });
 }

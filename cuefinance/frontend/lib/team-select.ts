@@ -4,7 +4,7 @@
 
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import type { RegistryEntry } from "./deployments-store";
 
@@ -21,6 +21,22 @@ export function useSelectedTeam(
     }
   });
   const team = entries.find((e) => e.walletHash === selected) ?? entries[0] ?? null;
+  // Keep every mounted hook instance (layout switcher + page) in sync.
+  useEffect(() => {
+    const sync = () => {
+      try {
+        setSelected(localStorage.getItem(KEY));
+      } catch {
+        // storage unavailable
+      }
+    };
+    window.addEventListener("cuefinance-team-change", sync);
+    window.addEventListener("storage", sync);
+    return () => {
+      window.removeEventListener("cuefinance-team-change", sync);
+      window.removeEventListener("storage", sync);
+    };
+  }, []);
   const selectTeam = useCallback((walletHash: string) => {
     setSelected(walletHash);
     try {
@@ -28,6 +44,7 @@ export function useSelectedTeam(
     } catch {
       // storage unavailable — selection is session-local
     }
+    window.dispatchEvent(new CustomEvent("cuefinance-team-change"));
   }, []);
   return { team, selectTeam };
 }

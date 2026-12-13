@@ -2,19 +2,28 @@
 
 // Batch execution panel: chunks execute strictly sequentially — chunk N+1
 // is built only after chunk N is confirmed on-chain (single wallet UTxO +
-// period datum serialize on-chain; plan §5 T4). Each chunk is a signing
-// ceremony; this panel builds the next chunk's ceremony and observes the
-// signing chunk's submission to advance the plan.
+// period datum serialize on-chain; plan §5 T4). Payouts are the frozen
+// snapshot from claim time (batch doc), never re-read mutable request docs.
+// A voided ceremony resets its chunk to pending for rebuild.
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { BrowserWallet } from "@meshsdk/wallet";
 import type { TxWallet } from "@meshsdk/core";
 
-import { setChunkCeremony, setChunkSubmitted, type BatchDoc } from "@/lib/batches-store";
+import {
+  resetChunkCeremony,
+  setChunkCeremony,
+  setChunkSubmitted,
+  type BatchDoc,
+} from "@/lib/batches-store";
 import { createCeremony, subscribeCeremony } from "@/lib/ceremonies-store";
 import type { RegistryEntry } from "@/lib/deployments-store";
-import { memberKeyHashesOf, type StoredRequest } from "@/lib/requests-store";
+import {
+  markRequestsExecuted,
+  memberKeyHashesOf,
+  type StoredRequest,
+} from "@/lib/requests-store";
 import { buildSpendTx } from "@/lib/spend-execute";
 import { createChainProvider } from "@/lib/wizard-execute";
 
@@ -34,63 +43,82 @@ export function BatchPanel({
   const [payerId, setPayerId] = useState<string>("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const observedRef = useRef<Set<string>>(new Set());
+  const handledRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     setWallets(BrowserWallet.getInstalledWallets());
   }, []);
 
   const currentIndex = batch.chunks.findIndex((c) => c.status !== "submitted");
-  const current = currentIndex >= 0 ? batch.chunks[currentIndex] : undefined;
 
-  // Observe the signing chunk's ceremony: once submitted on-chain, record
-  // txHash on the batch so the next chunk unlocks.
+  // Observe the signing chunk's ceremony: submitted → record tx + mark
+  // requests executed; void → reset chunk to pending for rebuild.
+  const signingChunk = batch.chunks.find((c) => c.status === "signing");
   useEffect(() => {
-    if (!current?.ceremonyId || current.status !== "signing") return;
-    const ceremonyId = current.ceremonyId;
-    const index = current.index;
+    if (!signingChunk?.ceremonyId) return;
+    const ceremonyId = signingChunk.ceremonyId;
+    const index = signingChunk.index;
     const unsub = subscribeCeremony(entry.walletHash, ceremonyId, (cer) => {
-      if (!cer || cer.status !== "submitted" || !cer.txHash) return;
-      const guardKey = `${batch.id}:${index}`;
-      if (observedRef.current.has(guardKey)) return;
-      observedRef.current.add(guardKey);
-      void setChunkSubmitted(entry.walletHash, batch.id, index, cer.txHash).catch(() => {
-        observedRef.current.delete(guardKey);
-      });
+      if (!cer) return;
+      const guardKey = `${batch.id}:${index}:${cer.status}`;
+      if (handledRef.current.has(guardKey)) return;
+      if (cer.status === "submitted" && cer.txHash) {
+        handledRef.current.add(guardKey);
+        void (async () => {
+          try {
+            await setChunkSubmitted(entry.walletHash, batch.id, index, cer.txHash!);
+            await markRequestsExecuted(
+              entry.walletHash,
+              signingChunk.requestIds,
+              batch.id,
+              cer.txHash!,
+              keyHash,
+            );
+          } catch (e) {
+            handledRef.current.delete(guardKey);
+            setError(e instanceof Error ? e.message : "chunk finalization failed");
+          }
+        })();
+      } else if (cer.status === "void") {
+        handledRef.current.add(guardKey);
+        void resetChunkCeremony(entry.walletHash, batch.id, index, ceremonyId).catch(() => {
+          handledRef.current.delete(guardKey);
+        });
+      }
     });
     return unsub;
-  }, [entry.walletHash, batch.id, current?.ceremonyId, current?.status, current?.index]);
+  }, [entry.walletHash, batch.id, signingChunk?.ceremonyId, signingChunk?.index, signingChunk?.requestIds, keyHash]);
 
   async function buildChunk(index: number) {
     setBusy(true);
     setError(null);
     try {
       const chunk = batch.chunks[index]!;
-      const walletId = payerId || wallets[0]?.id;
-      if (!walletId) throw new Error("no wallet installed — install a CIP-30 wallet first");
-      const payouts = chunk.requestIds.map((id) => {
+      if (chunk.status !== "pending") throw new Error(`chunk ${index + 1} is ${chunk.status}, not pending`);
+      // Revalidate against live request state before building.
+      for (const id of chunk.requestIds) {
         const r = requestsById.get(id);
         if (!r) throw new Error(`request ${id} not loaded`);
-        return { address: r.counterparty.address, amount: r.amount };
-      });
+        if (r.status !== "queued" || r.batchId !== batch.id) {
+          throw new Error(`request ${id} is ${r.status}, expected queued under this batch`);
+        }
+      }
+      const walletId = payerId || wallets[0]?.id;
+      if (!walletId) throw new Error("no wallet installed — install a CIP-30 wallet first");
       const bw = await BrowserWallet.enable(walletId);
       const provider = createChainProvider();
-      const build = await buildSpendTx(
-        entry,
-        payouts,
-        bw as unknown as TxWallet,
-        provider,
-      );
+      const build = await buildSpendTx(entry, chunk.payouts, bw as unknown as TxWallet, provider);
       const ceremonyId = await createCeremony(entry.walletHash, {
         actionType: "batch-spend",
         teamId: entry.walletHash,
         subject: { requestIds: chunk.requestIds, batchId: batch.id },
-        summary: `${build.summary} (chunk ${index + 1}/${batch.chunks.length})`,
+        summary: build.summary,
         unsignedTx: build.unsignedTx,
         currentTx: build.unsignedTx,
         walletRef: build.walletRef,
         threshold: build.threshold,
-        requiredKeyHashes: [],
+        requiredKeyHashes: build.requiredKeyHashes,
+        validUntil: build.validUntil,
         createdBy: keyHash,
         memberKeyHashes: memberKeyHashesOf(entry),
       });
@@ -142,7 +170,7 @@ export function BatchPanel({
                   aria-label="Fee payer wallet"
                 >
                   {wallets.map((w) => (
-                    <option key={w.id} value={w.id}>{w.name} (fee payer)</option>
+                    <option key={w.id} value={w.id}>{w.name} (fee payer — must be a team member)</option>
                   ))}
                 </select>
                 <button
@@ -169,8 +197,9 @@ export function BatchPanel({
       </ul>
       <p className="mt-3 text-xs text-[#737871]">
         Chunks execute in order — each is built from fresh chain state after
-        the previous chunk confirms. Re-running execution cannot re-pay a
-        line: DB claim + on-chain period datum both guard it.
+        the previous chunk confirms, paying the amounts frozen at claim time.
+        The fee-payer wallet must be a team member (it co-signs and counts
+        toward quorum).
       </p>
     </div>
   );

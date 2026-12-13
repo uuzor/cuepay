@@ -6,6 +6,10 @@ rules_version = '2';
 // after server-side CIP-30 signature verification (lib/wallet-auth-server.ts).
 // Authorization: only listed team members (memberKeyHashes on the team doc)
 // may access that team's subtree. Everything else is denied by default.
+// Membership checks on reads use `resource.data.memberKeyHashes` (not get())
+// so collection queries filtered by
+// `where('memberKeyHashes','array-contains',keyHash)` are provable by the
+// rules engine (verified live: get()-based reads deny queries).
 // Deploy: paste into Console > Firestore > Rules, or `firebase deploy --only firestore:rules`.
 
 service cloud.firestore {
@@ -21,6 +25,10 @@ service cloud.firestore {
              get(/databases/$(database)/documents/teams/$(teamId)).data.memberKeyHashes;
     }
 
+    function parentMembers(teamId) {
+      return get(/databases/$(database)/documents/teams/$(teamId)).data.memberKeyHashes;
+    }
+
     // One-time wallet-auth challenges: Admin SDK only, never client access.
     match /walletChallenges/{nonce} {
       allow read, write: if false;
@@ -28,11 +36,6 @@ service cloud.firestore {
 
     // Team coordination data. Doc id = walletHash (hex). The doc carries
     // memberKeyHashes: string[] of payment key hashes.
-    // NOTE: read/update check membership on `resource` (not via get()) so
-    // collection queries filtered by
-    // `where('memberKeyHashes','array-contains',keyHash)` are provable by
-    // the rules engine. Verified live: get()-based read denied queries with
-    // permission-denied while writes succeeded.
     match /teams/{teamId} {
       allow read: if signedWallet()
         && request.auth.token.keyHash in resource.data.memberKeyHashes;
@@ -46,45 +49,136 @@ service cloud.firestore {
         && request.resource.data.walletHash == teamId
         && request.resource.data.walletHash.matches('^[0-9a-f]{56}$')
         && request.auth.token.keyHash in request.resource.data.memberKeyHashes;
-      // Identity fields are frozen on update: members may sync mutable
-      // fields (status, approvalPolicy, updatedAt) but cannot rewrite
-      // addresses, deployments, membership, or governance — those would
-      // redirect deposits or brick other members' views. On-chain
-      // governance remains the real authority for spends.
+      // Identity/governance fields are frozen on update (null-safe .get()
+      // comparisons: governance-specific deployment fields are absent on
+      // opposite-governance docs and must not brick updates). Members may
+      // sync mutable fields (status, approvalPolicy, updatedAt) only.
       allow update: if signedWallet()
         && request.auth.token.keyHash in resource.data.memberKeyHashes
         && request.auth.token.keyHash in request.resource.data.memberKeyHashes
         && request.resource.data.memberKeyHashes.size() > 0
         && request.resource.data.memberKeyHashes == resource.data.memberKeyHashes
+        && request.resource.data.members == resource.data.members
         && request.resource.data.walletHash == resource.data.walletHash
         && request.resource.data.walletAddress == resource.data.walletAddress
         && request.resource.data.walletTokenName == resource.data.walletTokenName
         && request.resource.data.settingsPolicyId == resource.data.settingsPolicyId
         && request.resource.data.settingsAddress == resource.data.settingsAddress
-        && request.resource.data.walletDeployment == resource.data.walletDeployment
-        && request.resource.data.plutusWalletDeployment == resource.data.plutusWalletDeployment
-        && request.resource.data.settingsDeployment == resource.data.settingsDeployment
-        && request.resource.data.plutusSettingsDeployment == resource.data.plutusSettingsDeployment
         && request.resource.data.governance == resource.data.governance
-        && request.resource.data.threshold == resource.data.threshold;
+        && request.resource.data.threshold == resource.data.threshold
+        && request.resource.data.get('walletDeployment', null) == resource.data.get('walletDeployment', null)
+        && request.resource.data.get('plutusWalletDeployment', null) == resource.data.get('plutusWalletDeployment', null)
+        && request.resource.data.get('settingsDeployment', null) == resource.data.get('settingsDeployment', null)
+        && request.resource.data.get('plutusSettingsDeployment', null) == resource.data.get('plutusSettingsDeployment', null);
       allow delete: if false;
 
-      // Requests, ceremonies, batches, invoices, ... under the team.
-      // Membership is denormalized onto every subdoc (memberKeyHashes) so
-      // list queries filtered by array-contains are provable from filters
-      // (same pattern as the team doc above; get()-based checks deny queries).
-      // Creates additionally bind to the parent team doc (get() is fine for
-      // single-doc creates): creator must be a parent member and the subdoc
-      // member list must equal the parent's. Updates cannot change the
-      // member list. Per-collection immutable fields (ceremony unsignedTx
-      // etc.) are enforced client-side by transactions; stored witnesses
-      // remain untrusted until on-chain script evaluation.
-      match /{document=**} {
+      // ── Subcollections ──
+      // Creates bind to the parent team doc (creator is a parent member and
+      // the subdoc member list equals the parent's exactly). Reads check the
+      // denormalized memberKeyHashes on the resource (query-provable).
+      // Updates cannot change membership or the frozen core fields.
+
+      match /requests/{requestId} {
         allow create: if signedWallet()
-          && request.auth.token.keyHash in
-               get(/databases/$(database)/documents/teams/$(teamId)).data.memberKeyHashes
-          && request.resource.data.memberKeyHashes ==
-               get(/databases/$(database)/documents/teams/$(teamId)).data.memberKeyHashes;
+          && request.auth.token.keyHash in parentMembers(teamId)
+          && request.resource.data.memberKeyHashes == parentMembers(teamId);
+        allow read: if signedWallet()
+          && request.auth.token.keyHash in resource.data.memberKeyHashes;
+        allow update: if signedWallet()
+          && request.auth.token.keyHash in resource.data.memberKeyHashes
+          && request.auth.token.keyHash in request.resource.data.memberKeyHashes
+          && request.resource.data.memberKeyHashes == resource.data.memberKeyHashes
+          && request.resource.data.counterparty == resource.data.counterparty
+          && request.resource.data.amount == resource.data.amount
+          && request.resource.data.requestedBy == resource.data.requestedBy
+          && request.resource.data.createdAt == resource.data.createdAt
+          && request.resource.data.kind == resource.data.kind
+          && request.resource.data.teamId == resource.data.teamId
+          && request.resource.data.walletLabel == resource.data.walletLabel
+          && request.resource.data.get('employeeId', null) == resource.data.get('employeeId', null)
+          && request.resource.data.get('payrollRunId', null) == resource.data.get('payrollRunId', null);
+        allow delete: if false;
+      }
+
+      match /ceremonies/{ceremonyId} {
+        allow create: if signedWallet()
+          && request.auth.token.keyHash in parentMembers(teamId)
+          && request.resource.data.memberKeyHashes == parentMembers(teamId)
+          && request.resource.data.teamId == teamId;
+        allow read: if signedWallet()
+          && request.auth.token.keyHash in resource.data.memberKeyHashes;
+        allow update: if signedWallet()
+          && request.auth.token.keyHash in resource.data.memberKeyHashes
+          && request.auth.token.keyHash in request.resource.data.memberKeyHashes
+          && request.resource.data.memberKeyHashes == resource.data.memberKeyHashes
+          && request.resource.data.unsignedTx == resource.data.unsignedTx
+          && request.resource.data.walletRef == resource.data.walletRef
+          && request.resource.data.threshold == resource.data.threshold
+          && request.resource.data.requiredKeyHashes == resource.data.requiredKeyHashes
+          && request.resource.data.createdBy == resource.data.createdBy
+          && request.resource.data.actionType == resource.data.actionType
+          && request.resource.data.teamId == resource.data.teamId
+          && request.resource.data.subject == resource.data.subject
+          && request.resource.data.summary == resource.data.summary
+          && request.resource.data.get('validUntil', null) == resource.data.get('validUntil', null);
+        allow delete: if false;
+      }
+
+      match /batches/{batchId} {
+        allow create: if signedWallet()
+          && request.auth.token.keyHash in parentMembers(teamId)
+          && request.resource.data.memberKeyHashes == parentMembers(teamId)
+          && request.resource.data.teamId == teamId;
+        allow read: if signedWallet()
+          && request.auth.token.keyHash in resource.data.memberKeyHashes;
+        allow update: if signedWallet()
+          && request.auth.token.keyHash in resource.data.memberKeyHashes
+          && request.auth.token.keyHash in request.resource.data.memberKeyHashes
+          && request.resource.data.memberKeyHashes == resource.data.memberKeyHashes
+          && request.resource.data.requestIds == resource.data.requestIds
+          && request.resource.data.teamId == resource.data.teamId
+          && request.resource.data.createdBy == resource.data.createdBy
+          && request.resource.data.createdAt == resource.data.createdAt
+          && request.resource.data.get('payrollRunId', null) == resource.data.get('payrollRunId', null);
+        allow delete: if false;
+      }
+
+      match /invoices/{invoiceId} {
+        allow create: if signedWallet()
+          && request.auth.token.keyHash in parentMembers(teamId)
+          && request.resource.data.memberKeyHashes == parentMembers(teamId);
+        allow read: if signedWallet()
+          && request.auth.token.keyHash in resource.data.memberKeyHashes;
+        allow update: if signedWallet()
+          && request.auth.token.keyHash in resource.data.memberKeyHashes
+          && request.auth.token.keyHash in request.resource.data.memberKeyHashes
+          && request.resource.data.memberKeyHashes == resource.data.memberKeyHashes
+          && request.resource.data.number == resource.data.number
+          && request.resource.data.client == resource.data.client
+          && request.resource.data.amount == resource.data.amount
+          && request.resource.data.teamId == resource.data.teamId
+          && request.resource.data.walletLabel == resource.data.walletLabel
+          && request.resource.data.createdAt == resource.data.createdAt;
+        allow delete: if false;
+      }
+
+      match /employees/{employeeId} {
+        allow create: if signedWallet()
+          && request.auth.token.keyHash in parentMembers(teamId)
+          && request.resource.data.memberKeyHashes == parentMembers(teamId);
+        allow read: if signedWallet()
+          && request.auth.token.keyHash in resource.data.memberKeyHashes;
+        allow update: if signedWallet()
+          && request.auth.token.keyHash in resource.data.memberKeyHashes
+          && request.auth.token.keyHash in request.resource.data.memberKeyHashes
+          && request.resource.data.memberKeyHashes == resource.data.memberKeyHashes;
+        allow delete: if false;
+      }
+
+      match /clients/{clientId} {
+        allow create: if signedWallet()
+          && request.auth.token.keyHash in parentMembers(teamId)
+          && request.resource.data.memberKeyHashes == parentMembers(teamId);
         allow read: if signedWallet()
           && request.auth.token.keyHash in resource.data.memberKeyHashes;
         allow update: if signedWallet()
@@ -95,12 +189,10 @@ service cloud.firestore {
       }
     }
 
-    // Public invoice mirror for the payer page (/i/[id]): anyone with the
-    // link may read; only team members write. Carries memberKeyHashes for
-    // the same provable-membership pattern. Deliberate exception to
-    // deny-by-default — minimal fields only, unguessable doc id.
+    // Public invoice mirror for the payer page (/i/[id]): get-by-id only
+    // (link = capability, collection listing denied); only team members
+    // write. Carries memberKeyHashes for the provable-membership pattern.
     match /publicInvoices/{invoiceId} {
-      // Get-by-id only: collection listing stays denied (link = capability).
       allow get: if true;
       allow list: if false;
       allow create: if signedWallet()

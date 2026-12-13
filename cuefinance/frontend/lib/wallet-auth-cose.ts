@@ -218,7 +218,7 @@ export async function verifyCip30DataSignature(args: {
   const coseKey = decodeCbor(hexToBytes(args.keyHex));
   if (!(coseKey instanceof Map)) throw new Error("verification key is not a COSE_Key map");
   const kty = coseKey.get(1);
-  if (kty !== undefined && kty !== 1) throw new Error("verification key kty is not OKP(1)");
+  if (kty !== 1) throw new Error("verification key kty is not OKP(1)");
   const algKey = coseKey.get(3);
   if (algKey !== undefined && algKey !== -8) throw new Error("verification key alg is not EdDSA(-8)");
   const crv = coseKey.get(-1);

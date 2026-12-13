@@ -2,7 +2,7 @@
 
 import { use, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { lovelaceOf, requiredApprovals } from "cuefinance-off-chain";
+import { approvalCount, isApproved, lovelaceOf, requiredApprovals } from "cuefinance-off-chain";
 
 import { BatchPanel } from "@/components/batch-panel";
 import {
@@ -17,6 +17,7 @@ import {
   teamPolicy,
   type StoredRequest,
 } from "@/lib/requests-store";
+import { createChainProvider } from "@/lib/wizard-execute";
 import { useRegistry } from "@/lib/use-registry";
 import { useSelectedTeam } from "@/lib/team-select";
 import { currentWalletKeyHash } from "@/lib/wallet-auth";
@@ -39,6 +40,15 @@ export default function PayrollRunPage({ params }: { params: Promise<{ runId: st
 
   useEffect(() => {
     void currentWalletKeyHash().then(setKeyHash);
+    try {
+      const flash = sessionStorage.getItem("cuefinance-payroll-flash");
+      if (flash) {
+        setError(flash);
+        sessionStorage.removeItem("cuefinance-payroll-flash");
+      }
+    } catch {
+      // storage unavailable
+    }
   }, []);
 
   useEffect(() => {
@@ -67,20 +77,26 @@ export default function PayrollRunPage({ params }: { params: Promise<{ runId: st
     return [...m.entries()];
   }, [lines]);
 
-  const allApproved = lines.length > 0 && lines.every((r) => r.status === "approved");
+  const policy = team ? teamPolicy(team) : { defaultApprovals: 1 };
+  const allApproved =
+    lines.length > 0 &&
+    lines.every((r) => r.status === "approved" && isApproved(requestToDomain(r), policy));
   const drafts = lines.filter((r) => r.status === "draft");
 
   async function submitAll() {
     if (!team || !keyHash) return;
     setBusy(true);
     setError(null);
-    try {
-      for (const r of drafts) await submitRequestDoc(team, r.id, keyHash);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "submit failed");
-    } finally {
-      setBusy(false);
+    let failed = 0;
+    for (const r of drafts) {
+      try {
+        await submitRequestDoc(team, r.id, keyHash);
+      } catch {
+        failed++;
+      }
     }
+    if (failed > 0) setError(`${failed} line(s) could not be submitted — check each line on its detail page.`);
+    setBusy(false);
   }
 
   async function executeBatch() {
@@ -88,16 +104,21 @@ export default function PayrollRunPage({ params }: { params: Promise<{ runId: st
     setBusy(true);
     setError(null);
     try {
-      const created = await createBatchForRequests(
+      const result = await createBatchForRequests(
         team,
         lines.map(requestToDomain),
         keyHash,
-        { payrollRunId: runId },
+        { payrollRunId: runId, provider: createChainProvider() },
       );
-      if (!created) {
+      if (!result) {
         throw new Error("Nothing eligible to execute (lines must be approved and not yet queued).");
       }
-      setBatch(created);
+      setBatch(result.batch);
+      if (result.skipped.length > 0) {
+        setError(
+          `Batch planned skipping ${result.skipped.length} line(s): ${[...new Set(result.skipped.map((s) => s.reason))].join("; ")}. Skipped lines stay approved for a later period.`,
+        );
+      }
     } catch (e) {
       setError(e instanceof Error ? e.message : "batch creation failed");
     } finally {
@@ -128,7 +149,7 @@ export default function PayrollRunPage({ params }: { params: Promise<{ runId: st
               </Link>
               <span className="text-[#737871]">
                 {fmtAda(lovelaceOf(r.amount))} · {r.status} ·{" "}
-                {r.approvals.filter((a) => a.decision === "approve").length}/
+                {approvalCount(requestToDomain(r))}/
                 {requiredApprovals(teamPolicy(team), r)} approvals
               </span>
             </li>

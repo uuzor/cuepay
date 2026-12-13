@@ -58,7 +58,10 @@ export default function OverviewPage() {
     const role = memberRoleOf(team, keyHash);
     if (!canApprove(role)) return [];
     return requests.filter(
-      (r) => r.status === "submitted" && r.requestedBy !== keyHash,
+      (r) =>
+        r.status === "submitted" &&
+        r.requestedBy !== keyHash &&
+        !r.approvals.some((a) => a.approverKeyHash === keyHash),
     );
   }, [requests, team, keyHash]);
 

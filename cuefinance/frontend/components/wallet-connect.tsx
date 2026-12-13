@@ -82,7 +82,14 @@ export function WalletConnect({ large = false }: { large?: boolean }) {
         }
         void establishWalletSession(bw)
           .then(async (s) => {
-            if (genRef.current !== gen) return; // superseded (disconnect/new connect)
+            if (genRef.current !== gen) {
+              // Superseded generation: if its sign-in landed anyway, clear
+              // only that stale session (never a newer wallet's session).
+              if (firebaseConfigured() && clientAuth().currentUser?.uid === s.uid) {
+                await signOut(clientAuth()).catch(() => {});
+              }
+              return;
+            }
             if (addrHash && s.keyHash !== addrHash) {
               if (firebaseConfigured()) await signOut(clientAuth()).catch(() => {});
               throw new Error("session key hash does not match the connected wallet");

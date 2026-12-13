@@ -1,4 +1,11 @@
-import { TxBuilder, type NetworkInput, type TxWallet, type UTxO } from "@meshsdk/core";
+import {
+  TxBuilder,
+  metadata as meshMetadata,
+  type MetadataValueInput,
+  type NetworkInput,
+  type TxWallet,
+  type UTxO,
+} from "@meshsdk/core";
 import { BrowserWallet } from "@meshsdk/wallet";
 import {
   depositTeamWalletParts,
@@ -25,6 +32,8 @@ export async function depositToWallet(input: {
   network: NetworkInput;
   payer: BrowserWallet;
   lovelace: bigint;
+  /** Optional tx metadata anchor (e.g. invoice settlement label 61234). */
+  metadata?: { label: bigint | number; value: MetadataValueInput };
 }): Promise<string> {
   const { entry, provider, network, payer, lovelace } = input;
   const unit = entry.walletHash + entry.walletTokenName;
@@ -52,13 +61,19 @@ export async function depositToWallet(input: {
         walletUtxo: normalizeWalletUtxo(walletUtxo),
         datum,
         deposit,
+        ...(input.metadata ? { metadata: input.metadata } : {}),
       })
-    : walletDepositParts({
-        script: plutusWalletScript(entry.plutusWalletDeployment!),
-        walletUtxo: normalizeWalletUtxo(walletUtxo),
-        datum,
-        deposit,
-      });
+    : [
+        ...walletDepositParts({
+          script: plutusWalletScript(entry.plutusWalletDeployment!),
+          walletUtxo: normalizeWalletUtxo(walletUtxo),
+          datum,
+          deposit,
+        }),
+        ...(input.metadata
+          ? [meshMetadata({ metadataLabel: input.metadata.label, value: input.metadata.value })]
+          : []),
+      ];
   const builder = new TxBuilder({ network, provider });
   const built = await builder.build(parts, { payer: payer as unknown as TxWallet });
   const signed = await payer.signTx(built.tx, true);

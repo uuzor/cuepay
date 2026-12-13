@@ -52,7 +52,7 @@ export default function RequestDetailPage({ params }: { params: Promise<{ id: st
   }, []);
 
   const entry = useMemo(
-    () => entries.find((e) => e.walletHash === req?.teamId) ?? entries[0] ?? null,
+    () => entries.find((e) => e.walletHash === req?.teamId) ?? null,
     [entries, req?.teamId],
   );
 
@@ -87,16 +87,19 @@ export default function RequestDetailPage({ params }: { params: Promise<{ id: st
       if (!walletId) throw new Error("no wallet installed — install a CIP-30 wallet first");
       const bw = await BrowserWallet.enable(walletId);
       const provider = createChainProvider();
-      const build = await buildSpendTx(
-        entry,
-        [{ address: req.counterparty.address, amount: req.amount }],
-        bw as unknown as TxWallet,
-        provider,
-      );
+      // Claim FIRST (fresh read inside the transaction), then build from
+      // the claimed snapshot — the ceremony pays exactly what was approved.
       const batchId = `batch-${crypto.randomUUID()}`;
       const claimed = await claimRequestsForBatch(entry, [req.id], batchId, keyHash);
       if (!claimed) throw new Error("request could not be claimed (not approved, or already queued)");
       try {
+        const snapshot = claimed[0]!;
+        const build = await buildSpendTx(
+          entry,
+          [{ address: snapshot.counterparty.address, amount: snapshot.amount }],
+          bw as unknown as TxWallet,
+          provider,
+        );
         const ceremonyId = await createCeremony(entry.walletHash, {
           actionType: "spend",
           teamId: entry.walletHash,
@@ -106,7 +109,8 @@ export default function RequestDetailPage({ params }: { params: Promise<{ id: st
           currentTx: build.unsignedTx,
           walletRef: build.walletRef,
           threshold: build.threshold,
-          requiredKeyHashes: [],
+          requiredKeyHashes: build.requiredKeyHashes,
+          validUntil: build.validUntil,
           createdBy: keyHash,
           memberKeyHashes: memberKeyHashesOf(entry),
         });

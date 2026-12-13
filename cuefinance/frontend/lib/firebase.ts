@@ -17,7 +17,7 @@ import { getAnalytics, isSupported, type Analytics } from "firebase/analytics";
 import { connectAuthEmulator, getAuth, type Auth } from "firebase/auth";
 import {
   connectFirestoreEmulator,
-  getFirestore,
+  initializeFirestore,
   type Firestore,
 } from "firebase/firestore";
 
@@ -69,7 +69,12 @@ export function clientAuth(): Auth {
 /** Browser Firestore instance (teams/requests/ceremonies coordination). */
 export function clientDb(): Firestore {
   if (!dbSingleton) {
-    dbSingleton = getFirestore(firebaseApp());
+    // ignoreUndefinedProperties: domain objects carry optional fields as
+    // explicit undefined (e.g. PaymentRequest.tag) — strip them at the SDK
+    // boundary instead of failing every write (F2 review C1).
+    dbSingleton = initializeFirestore(firebaseApp(), {
+      ignoreUndefinedProperties: true,
+    });
     const url = process.env.NEXT_PUBLIC_FIREBASE_FIRESTORE_EMULATOR_URL;
     if (url && !firestoreEmulatorConnected) {
       const u = new URL(url);
