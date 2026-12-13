@@ -64,6 +64,23 @@ register credential → launch settings → mint payroll wallet → deposit 100 
 5. Wizard: re-running the wizard against Preprod creates a second workspace
    the same way (browser-build + sequential member signing).
 
+## End-to-end demo (recorded run)
+
+`off-chain/scripts/demo-preprod.mts` walks the six frontend steps
+(F0 identity → F1 deployed-team verification → F2 request/approve/spend →
+F3 payroll batch + re-run no-op → F4 invoice escrow lock/claim/deposit →
+F5 plutus settings self-rotation + close-threshold refusal) against the
+deployed Preprod workspace. It preflights the founder balance
+(~29 ADA needed: demo amounts default bill 2 / payroll 2×1 / escrow 3 /
+plutus deposit 2 ADA + stake/min-UTxO/fees) and exits with a
+`TOPUP NEEDED` message when short. Amounts are tunable via
+`DEMO_BILL_ADA`, `DEMO_PAYROLL_LINE_ADA`, `DEMO_ESCROW_ADA`,
+`DEMO_PLUTUS_DEPOSIT_ADA`. Run:
+
+```bash
+CARDANO_NETWORK=preprod npx tsx scripts/demo-preprod.mts 2>&1 | tee ../evidence/demo-preprod.log
+```
+
 ## Notes / limits
 
 - Deployment transactions are irreversible (one-shot seeds); re-running the
