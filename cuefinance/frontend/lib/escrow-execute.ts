@@ -80,7 +80,7 @@ function credOf(addr: Pj | undefined): Cred | null {
 export type EscrowPayer =
   | { kind: "none" }
   | { kind: "key"; keyHash: string }
-  | { kind: "script"; scriptHash: string };
+  | { kind: "script"; scriptHash: string; stake: Cred | null };
 
 export interface DecodedEscrowDatum {
   invoiceIdHash: string;
@@ -103,12 +103,20 @@ export function decodeEscrowDatum(utxo: import("@meshsdk/core").UTxO): DecodedEs
     const payerField = f[6];
     let payer: EscrowPayer = { kind: "none" };
     if (payerField && Number(payerField.constructor ?? 1) === 0) {
-      const cred = credOf(payerField.fields?.[0]);
+      const addrDatum = payerField.fields?.[0];
+      const cred = credOf(addrDatum);
       if (cred) {
-        payer =
-          cred.kind === "key"
-            ? { kind: "key", keyHash: cred.hash }
-            : { kind: "script", scriptHash: cred.hash };
+        if (cred.kind === "key") {
+          payer = { kind: "key", keyHash: cred.hash };
+        } else {
+          // Stake credential: addrDatum.fields[1] is Option<Credential>.
+          const stakeOpt = addrDatum?.fields?.[1];
+          let stake: Cred | null = null;
+          if (stakeOpt && Number(stakeOpt.constructor ?? 1) === 0) {
+            stake = credOf({ fields: [stakeOpt.fields?.[0]] } as Pj);
+          }
+          payer = { kind: "script", scriptHash: cred.hash, stake };
+        }
       }
     }
     return {
@@ -216,11 +224,24 @@ function bech32Encode(hrp: string, data: Uint8Array): string {
   const checksum = Array.from({ length: 6 }, (_, i) => (polymod >> (5 * (5 - i))) & 31);
   return hrp + "1" + [...values, ...checksum].map((v) => BECH32_CHARSET[v]).join("");
 }
-function scriptEnterpriseAddress(scriptHashHex: string): string {
-  const mainnet = process.env.NEXT_PUBLIC_CARDANO_NETWORK === "mainnet";
-  const header = mainnet ? 0x71 : 0x70;
-  const bytes = new Uint8Array([header, ...hexToBytes(scriptHashHex)]);
-  return bech32Encode(mainnet ? "addr" : "addr_test", bytes);
+/**
+ * Reconstruct the full pinned payer address (payment + optional stake)
+ * for script-payer refunds. Network is derived from the protocol settings
+ * address prefix (chain-derived), not env assumptions.
+ */
+function reconstructPayerAddress(payer: Extract<EscrowPayer, { kind: "script" }>): string {
+  const ref = protocolSettingsRef();
+  const mainnet = ref ? !ref.address.startsWith("addr_test") : false;
+  const networkId = mainnet ? 1 : 0;
+  const stake = payer.stake;
+  const typeNibble = stake === null ? 0x7 : stake.kind === "key" ? 0x2 : 0x3;
+  const header = (typeNibble << 4) | networkId;
+  const bytes = [
+    header,
+    ...hexToBytes(payer.scriptHash),
+    ...(stake ? [...hexToBytes(stake.hash)] : []),
+  ];
+  return bech32Encode(mainnet ? "addr" : "addr_test", new Uint8Array(bytes));
 }
 
 export interface PreparedLock {
@@ -245,6 +266,15 @@ export async function prepareLock(
   if (!ref) throw new Error("protocol settings not configured (NEXT_PUBLIC_PROTOCOL_SETTINGS_*)");
   const amount = BigInt(mirror.escrowParams.amountLovelace || "0");
   if (amount <= 0n) throw new Error("escrow path needs a single lovelace amount — use the deposit path");
+  if (mirror.status === "paid" || mirror.status === "void" || mirror.status === "credited") {
+    throw new Error(`invoice is ${mirror.status} — escrow lock unavailable`);
+  }
+  const mirrorLovTotal = mirror.amount
+    .filter((a) => a.unit === "lovelace")
+    .reduce((sum, a) => sum + BigInt(a.quantity), 0n);
+  if (mirrorLovTotal !== amount) {
+    throw new Error("escrow amount does not match the invoice lovelace total — refusing to lock");
+  }
   if (mirror.escrowParams.assetPolicyId !== "" || mirror.escrowParams.assetName !== "") {
     throw new Error("escrow mirror asset is not lovelace — refusing to lock");
   }
@@ -358,6 +388,9 @@ export async function claimEscrow(input: {
   if (!found) throw new Error("no live escrow UTxO matching this invoice's datum terms on-chain");
   const now = await chainNowMs(input.provider);
   if (now > expiry - 1_000) throw new Error("escrow already expired — claimant path closed (refund only)");
+  if (!found.datum.claimants.includes(input.claimantKeyHash)) {
+    throw new Error("claimant signer is not in the escrow datum claimants");
+  }
   const settingsUtxo = await findSettingsUtxo(input.provider, ref);
   if (!settingsUtxo) throw new Error("protocol settings UTxO not found on chain");
   const script = invoiceEscrowScript(ref);
@@ -418,7 +451,7 @@ export async function refundEscrow(input: {
     signerKeyHash = connectedKH;
     payerAddress = payerAddr;
   } else {
-    payerAddress = scriptEnterpriseAddress(datum.payer.scriptHash);
+    payerAddress = reconstructPayerAddress(datum.payer);
     signerKeyHash = undefined;
   }
 

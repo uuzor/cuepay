@@ -12,12 +12,13 @@ import { BrowserWallet } from "@meshsdk/wallet";
 import type { TxWallet } from "@meshsdk/core";
 
 import {
+  computePayoutsHash,
   resetChunkCeremony,
   setChunkCeremony,
   setChunkSubmitted,
   type BatchDoc,
 } from "@/lib/batches-store";
-import { createCeremony, subscribeCeremony } from "@/lib/ceremonies-store";
+import { createCeremony, subscribeCeremony, voidCeremony } from "@/lib/ceremonies-store";
 import type { RegistryEntry } from "@/lib/deployments-store";
 import {
   markRequestsExecuted,
@@ -89,6 +90,22 @@ export function BatchPanel({
     return unsub;
   }, [entry.walletHash, batch.id, signingChunk?.ceremonyId, signingChunk?.index, signingChunk?.requestIds, keyHash]);
 
+  // Recovery: a submitted chunk whose requests were never marked (crash
+  // between finalize and mark) gets re-marked idempotently on panel load.
+  useEffect(() => {
+    for (const chunk of batch.chunks) {
+      if (chunk.status !== "submitted" || !chunk.txHash) continue;
+      const guardKey = `mark:${batch.id}:${chunk.index}:${chunk.txHash}`;
+      if (handledRef.current.has(guardKey)) continue;
+      const unmarked = chunk.requestIds.filter((id) => requestsById.get(id)?.status !== "executed");
+      if (unmarked.length === 0) continue;
+      handledRef.current.add(guardKey);
+      void markRequestsExecuted(entry.walletHash, unmarked, batch.id, chunk.txHash, keyHash).catch(() => {
+        handledRef.current.delete(guardKey);
+      });
+    }
+  }, [batch, requestsById, entry.walletHash, keyHash]);
+
   async function buildChunk(index: number) {
     setBusy(true);
     setError(null);
@@ -105,6 +122,12 @@ export function BatchPanel({
       }
       const walletId = payerId || wallets[0]?.id;
       if (!walletId) throw new Error("no wallet installed — install a CIP-30 wallet first");
+      if (batch.payoutsHash) {
+        const computed = await computePayoutsHash(batch.chunks);
+        if (computed !== batch.payoutsHash) {
+          throw new Error("batch payouts were altered after claim (hash mismatch) — refusing to build");
+        }
+      }
       const bw = await BrowserWallet.enable(walletId);
       const provider = createChainProvider();
       const build = await buildSpendTx(entry, chunk.payouts, bw as unknown as TxWallet, provider);
@@ -122,7 +145,12 @@ export function BatchPanel({
         createdBy: keyHash,
         memberKeyHashes: memberKeyHashesOf(entry),
       });
-      await setChunkCeremony(entry.walletHash, batch.id, index, ceremonyId);
+      try {
+        await setChunkCeremony(entry.walletHash, batch.id, index, ceremonyId);
+      } catch (e) {
+        await voidCeremony(entry.walletHash, ceremonyId, "chunk claim race lost").catch(() => {});
+        throw e;
+      }
       router.push(`/app/ceremony/${ceremonyId}?team=${entry.walletHash}`);
     } catch (e) {
       setError(e instanceof Error ? e.message : "could not build chunk ceremony");

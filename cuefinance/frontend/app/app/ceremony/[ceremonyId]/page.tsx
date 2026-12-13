@@ -10,6 +10,7 @@ import {
   appendSignature,
   ceremonyQuorumMet,
   finalizeCeremony,
+  forceVoidSubmitting,
   recordSubmittedTx,
   subscribeCeremony,
   txBodyHex,
@@ -165,6 +166,15 @@ export default function CeremonyPage({
     })();
   }, [ceremony, teamId, ceremonyId]);
 
+  // Run post-finalize hooks whenever a ceremony reaches submitted
+  // (covers reopen after a crash between finalize and hooks).
+  useEffect(() => {
+    if (ceremony?.status === "submitted") {
+      void postFinalizeHooks(ceremony);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ceremony?.status, ceremony?.id]);
+
   async function sign(walletId: string) {
     if (!ceremony || !teamId) return;
     setBusy(true);
@@ -234,11 +244,22 @@ export default function CeremonyPage({
       }
       if (freshRef !== fresh.walletRef) {
         await voidCeremony(teamId, ceremonyId, "wallet UTxO moved since build — rebuild required").catch(() => {});
+        if (fresh.actionType === "spend" && fresh.subject.requestIds.length > 0 && fresh.subject.batchId) {
+          const me = (await currentWalletKeyHash()) ?? fresh.createdBy;
+          await unqueueRequestsForBatch(teamId, fresh.subject.requestIds, fresh.subject.batchId, me).catch(() => {});
+        }
         throw new Error("Wallet state changed since this ceremony was built. It has been voided — rebuild from the request page.");
       }
+      // Precompute the tx id (blake2b-256 of body) and persist BEFORE
+      // submitting, closing the crash window between submit and record.
+      const sodium = (await import("libsodium-wrappers-sumo")).default;
+      await sodium.ready;
+      const { hexToBytes, bytesToHex } = await import("@/lib/wallet-auth-cose");
+      const preHash = bytesToHex(
+        sodium.crypto_generichash(32, hexToBytes(txBodyHex(fresh.currentTx))),
+      );
+      await recordSubmittedTx(teamId, ceremonyId, preHash);
       const txHash = await submitSigned(provider, fresh.currentTx);
-      // Persist hash FIRST (submitting), then confirm + finalize + mark.
-      await recordSubmittedTx(teamId, ceremonyId, txHash);
       await waitForTxOnChain(provider, txHash);
       await finalizeCeremony(teamId, ceremonyId, txHash);
       if (fresh.subject.requestIds.length > 0) {
@@ -259,13 +280,56 @@ export default function CeremonyPage({
     }
   }
 
+  async function voidStuckSubmitting() {
+    if (!ceremony || !teamId || !ceremony.txHash) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const provider = createChainProvider();
+      const landed = await provider.fetchUTxOs(ceremony.txHash).catch(() => []);
+      if (landed.length > 0) {
+        await finalizeCeremony(teamId, ceremonyId, ceremony.txHash);
+        if (ceremony.subject.requestIds.length > 0) {
+          const me = (await currentWalletKeyHash()) ?? ceremony.createdBy;
+          await markRequestsExecuted(
+            teamId,
+            ceremony.subject.requestIds,
+            ceremony.subject.batchId ?? "",
+            ceremony.txHash,
+            me,
+          );
+        }
+        await postFinalizeHooks(ceremony);
+        return;
+      }
+      await forceVoidSubmitting(teamId, ceremonyId, "submitted tx never landed within validity window");
+      if (
+        ceremony.actionType === "spend" &&
+        ceremony.subject.requestIds.length > 0 &&
+        ceremony.subject.batchId
+      ) {
+        const me = (await currentWalletKeyHash()) ?? ceremony.createdBy;
+        await unqueueRequestsForBatch(teamId, ceremony.subject.requestIds, ceremony.subject.batchId, me).catch(() => {});
+      }
+      setNotice("Stuck submission voided (tx absent on-chain). Rebuild from the request page.");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "void check failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function voidExpired() {
     if (!ceremony || !teamId) return;
     setBusy(true);
     setError(null);
     try {
       await voidCeremony(teamId, ceremonyId, "validity window expired");
-      if (ceremony.subject.requestIds.length > 0 && ceremony.subject.batchId) {
+      if (
+        ceremony.actionType === "spend" &&
+        ceremony.subject.requestIds.length > 0 &&
+        ceremony.subject.batchId
+      ) {
         const me = (await currentWalletKeyHash()) ?? ceremony.createdBy;
         await unqueueRequestsForBatch(
           teamId,
@@ -307,7 +371,6 @@ export default function CeremonyPage({
         {ceremony.txHash && (
           <p className="mt-3 font-mono text-xs text-[#737871]">tx: {ceremony.txHash}</p>
         )}
-        {notice && <p className="mt-2 text-sm text-[#2e5b1e]">{notice}</p>}
         {notice && <p className="mt-2 text-sm text-[#2e5b1e]">{notice}</p>}
         {error && <p className="mt-3 text-sm text-[#b3261e]">{error}</p>}
         {expired && (
@@ -389,9 +452,20 @@ export default function CeremonyPage({
         )}
 
         {ceremony.status === "submitting" && (
-          <p className="mt-5 text-sm text-[#737871]">
-            Transaction submitted — waiting for chain confirmation…
-          </p>
+          <div className="mt-5 space-y-2">
+            <p className="text-sm text-[#737871]">
+              Transaction submitted — waiting for chain confirmation…
+            </p>
+            {ceremony.validUntil && Date.now() > ceremony.validUntil + 60_000 && (
+              <button
+                disabled={busy}
+                onClick={() => void voidStuckSubmitting()}
+                className="rounded-full border border-[#8a2b23] px-4 py-2 text-sm font-medium text-[#8a2b23] disabled:opacity-50"
+              >
+                Check chain &amp; void stuck submission
+              </button>
+            )}
+          </div>
         )}
 
         {ceremony.status === "submitted" && (

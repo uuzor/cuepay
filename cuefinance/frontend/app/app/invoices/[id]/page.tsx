@@ -117,7 +117,7 @@ export default function InvoiceDetailPage({ params }: { params: Promise<{ id: st
               : undefined)
           : null;
         setEscrowFound(!!found);
-        if (found && !invoice.escrow?.lockTxHash && keyHash) {
+        if (found && invoice.escrow?.expiry && !invoice.escrow?.lockTxHash && keyHash) {
           await recordEscrowEvent(entry, invoice.id, keyHash, { lockTxHash: found.utxo.input.txHash }, "escrow_locked").catch(() => {});
         }
       } catch {

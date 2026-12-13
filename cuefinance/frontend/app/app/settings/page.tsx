@@ -82,7 +82,7 @@ export default function SettingsPage() {
     const p = team.approvalPolicy;
     setDefaultApprovals(p.defaultApprovals);
     setPayrollApprovals(p.byKind?.payroll_line ?? 2);
-    setTierRows((p.tiers ?? []).map((t) => ({ minAda: String(t.minLovelace / 1_000_000n), approvals: String(t.approvals) })));
+    setTierRows((p.tiers ?? []).map((t) => ({ minAda: String(BigInt(String(t.minLovelace)) / 1_000_000n), approvals: String(t.approvals) })));
   }, [team?.walletHash]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function refreshLive() {
@@ -104,6 +104,9 @@ export default function SettingsPage() {
 
   useEffect(() => {
     void refreshLive();
+    // Poll so a pending proposal becoming applicable surfaces without reload.
+    const t = setInterval(() => void refreshLive(), 30_000);
+    return () => clearInterval(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [team?.walletHash]);
 
@@ -152,7 +155,9 @@ export default function SettingsPage() {
         currentTx: built.unsignedTx,
         walletRef: built.targetRef,
         targetRefKind: built.targetRefKind,
-        ...(extra?.proposedMembers ? { proposedMembers: extra.proposedMembers } : {}),
+        ...(extra?.proposedMembers ?? built.proposedMembers
+          ? { proposedMembers: extra?.proposedMembers ?? built.proposedMembers }
+          : {}),
         ...(actionType === "update-allowlist" && built.recipients
           ? { newAllowlistRecipients: built.recipients }
           : {}),
@@ -185,13 +190,19 @@ export default function SettingsPage() {
         byKind: { payroll_line: payrollApprovals },
         tiers: tiers.length > 0 ? tiers : undefined,
       };
+      // Persist tiers with string lovelace (Firestore/JSON cannot hold BigInt);
+      // teamPolicy() converts back at the single read funnel.
+      const policyStored = {
+        ...policy,
+        tiers: policy.tiers?.map((t) => ({ ...t, minLovelace: t.minLovelace.toString() })),
+      } as unknown as ApprovalPolicy;
       if (!firebaseConfigured()) throw new Error("Firebase is not configured");
       await setDoc(
         doc(clientDb(), "teams", team.walletHash),
-        { approvalPolicy: policy, updatedAt: Date.now() },
+        { approvalPolicy: policyStored, updatedAt: Date.now() },
         { merge: true },
       );
-      const updated = { ...team, approvalPolicy: policy };
+      const updated = { ...team, approvalPolicy: policyStored };
       saveEntries(loadEntries().map((e) => (e.walletHash === team.walletHash ? updated : e)));
       void syncTeamToFirestore(updated).catch(() => {});
       setNotice("Approval policy saved (workflow routing — on-chain quorum/tiers still govern execution).");

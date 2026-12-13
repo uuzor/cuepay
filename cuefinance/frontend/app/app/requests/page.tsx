@@ -15,6 +15,7 @@ import {
 import { useRegistry } from "@/lib/use-registry";
 import { useSelectedTeam } from "@/lib/team-select";
 import { currentWalletKeyHash } from "@/lib/wallet-auth";
+import { createChainProvider } from "@/lib/wizard-execute";
 
 const TABS = ["all", "draft", "submitted", "approved", "queued", "executed", "rejected"] as const;
 type Tab = (typeof TABS)[number];
@@ -60,7 +61,7 @@ export default function RequestsPage() {
     setBatchError(null);
     try {
       const domain = requests.filter((r) => selected.has(r.id)).map(requestToDomain);
-      const result = await createBatchForRequests(team, domain, keyHash, { onlyIds: selected });
+      const result = await createBatchForRequests(team, domain, keyHash, { onlyIds: selected, provider: createChainProvider() });
       if (!result) throw new Error("Nothing eligible — selected lines must be approved and not yet queued.");
       if (result.skipped.length > 0) {
         window.alert(
