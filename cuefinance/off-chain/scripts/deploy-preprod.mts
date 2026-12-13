@@ -95,6 +95,9 @@ async function main() {
       ? `https://${process.env.DEMETER_API_KEY.trim()}.cardano-preprod.blockfrost-m1.demeter.run/api/v0`
       : "https://cardano-preprod.blockfrost.io/api/v0");
   const threshold = Number(process.env.TEAM_THRESHOLD ?? "2");
+  const depositAda = Number(process.env.WALLET_DEPOSIT_ADA ?? "100");
+  if (!Number.isFinite(depositAda) || depositAda <= 0) throw new Error(`WALLET_DEPOSIT_ADA must be a positive number, got ${process.env.WALLET_DEPOSIT_ADA}`);
+  const depositLovelace = BigInt(Math.round(depositAda * 1_000_000));
   const teamName = process.env.TEAM_NAME?.trim() || "Cuefinance Demo";
 
   const provider = process.env.DEMETER_API_KEY?.trim()
@@ -141,9 +144,9 @@ async function main() {
     const utxos = await provider.fetchAddressUTxOs(addr);
     const bal = utxos.reduce((s: bigint, u: UTxO) => s + u.output.amount.filter((a) => a.unit === "lovelace").reduce((x, a) => x + BigInt(a.quantity), 0n), 0n);
     log(`${memberSpecs[i]!.label}: ${addr.slice(0, 24)}… key=${hash.slice(0, 10)}… balance=${bal} lovelace`);
-    if (i === 0 && bal < 50n * ADA) {
+    if (i === 0 && bal < depositLovelace + 15n * ADA) {
       throw new Error(
-        `Founder balance ${bal} lovelace is too low for deployment (need ≳50 ADA for seeds, stake deposits, min-UTxO outputs, fees and a 100 ADA wallet deposit). Fund it from the Preprod faucet — see PREPROD.md.`,
+        `Founder balance ${bal} lovelace is too low for deployment (need deposit ${depositAda} ADA + ~15 ADA overhead for seeds, stake deposits, min-UTxO outputs and fees). Fund it from the Preprod faucet — see PREPROD.md.`,
       );
     }
   }
@@ -158,11 +161,35 @@ async function main() {
   async function submit(parts: Parameters<TxBuilder["build"]>[0], signerWallets: MeshWallet[], payer: MeshWallet) {
     const built = await builder.build(parts, { payer });
     await built.sign({ signers: signerWallets });
-    await built.submit();
+    try {
+      await built.submit();
+    } catch (e) {
+      try {
+        await provider.submitTx(built.signedTx!);
+      } catch (e2) {
+        console.log("[deploy-preprod] node submit error:", e2 instanceof Error ? e2.message : String(e2));
+      }
+      throw e;
+    }
     const hash = built.txHash;
     log(`submitted ${hash.slice(0, 16)}…`);
     await waitForTx(provider as never, hash);
     return hash;
+  }
+  // Script txs need a distinct collateral UTxO. A single faucet UTxO fails
+  // on-chain with InsufficientCollateral — split to ≥3 UTxOs up front.
+  {
+    const { output } = await import("@meshsdk/core");
+    for (let i = 0; i < 4; i++) {
+      const current = await founder.getUtxos();
+      if ((current?.length ?? 0) >= 3) break;
+      log(`founder utxos=${current?.length ?? 0} — splitting 5 ADA to self for collateral/seed separation`);
+      await submit(
+        [output({ address: await founder.getChangeAddress(), value: { lovelace: 5_000_000n } })],
+        [founder],
+        founder,
+      );
+    }
   }
   const seedOf = async (): Promise<UTxO> => {
     const utxos = await founder.getUtxos();
@@ -230,7 +257,7 @@ async function main() {
     await submit(
       depositTeamWalletParts({
         deployment: nativeWallet, walletUtxo: wUtxo, datum: policy.datum,
-        deposit: [{ unit: "lovelace", quantity: (100n * ADA).toString() }],
+        deposit: [{ unit: "lovelace", quantity: depositLovelace.toString() }],
       }),
       [founder],
       founder,
@@ -289,7 +316,7 @@ async function main() {
         script: (await import("../src/index.js")).plutusWalletScript(plutusWallet),
         walletUtxo: wUtxo,
         datum: { spenders: [], depositors: [] },
-        deposit: [{ unit: "lovelace", quantity: (100n * ADA).toString() }],
+        deposit: [{ unit: "lovelace", quantity: depositLovelace.toString() }],
       }),
       [founder],
       founder,

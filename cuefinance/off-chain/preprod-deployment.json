@@ -1,0 +1,44 @@
+{
+  "id": "e667d23e6338799f",
+  "workspaceName": "Cuefinance Demo",
+  "governance": "native",
+  "template": "payroll",
+  "threshold": 2,
+  "members": [
+    {
+      "label": "Founder",
+      "address": "addr_test1qz35l6vdqy60nagu5jx5fcpsyht5ll3hwlnk9myfctcdxtly75yqkrdf0fh9d6ckhw8j8z8d42gk5a3rqj0a22d8ql5q62jczw",
+      "keyHash": "a34fe98d0134f9f51ca48d44e03025d74ffe3777e762ec89c2f0d32f",
+      "role": "admin"
+    },
+    {
+      "label": "Member 2",
+      "address": "addr_test1qpdafwdx4lez95xd3qnkpxt2jpmwer4fvgpprnf64s43er5aa9cv0vhx0anzhfspjxcmdearqf0gp86e5zr50u3ryt5smsxldv",
+      "keyHash": "5bd4b9a6aff222d0cd882760996a9076ec8ea9620211cd3aac2b1c8e",
+      "role": "approver"
+    }
+  ],
+  "walletAddress": "addr_test1wrnx0537vvu8n8avpfxjra9thxwkj64r538fakm5mn7vgkqyvrdl5",
+  "walletHash": "e667d23e6338799fac0a4d21f4abb99d696aa3a44e9edb74dcfcc458",
+  "walletTokenName": "57414c4c4554",
+  "settingsPolicyId": "a7b98e056ee2738f5ce3435f644a0a854179f33c9a28a086927e83bb",
+  "settingsAddress": "addr_test1wznmnrs9dm388r6uudp47ez2p2z5z70n8jdz3gyxjflg8wcvuxxvy",
+  "walletDeployment": {
+    "seedUtxo": {
+      "txHash": "08af48b8202dde73897182dce37508d20eea8936dbb18c6b473d7f1ae6b71269",
+      "outputIndex": 1
+    },
+    "settingsPolicy": "a7b98e056ee2738f5ce3435f644a0a854179f33c9a28a086927e83bb",
+    "settingsTokenName": "73657474696e6773",
+    "walletTokenName": "57414c4c4554",
+    "admin": {
+      "members": [
+        "5bd4b9a6aff222d0cd882760996a9076ec8ea9620211cd3aac2b1c8e",
+        "a34fe98d0134f9f51ca48d44e03025d74ffe3777e762ec89c2f0d32f"
+      ],
+      "threshold": 2,
+      "hash": "19f6920ee667f0b77f1f3220bbbe2667e479456bf3c1308df73af499"
+    }
+  },
+  "createdAt": 1797123916796
+}
