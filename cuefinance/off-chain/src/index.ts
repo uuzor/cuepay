@@ -7,7 +7,13 @@
 // environment variables, persisting the Settings deployment) live behind the
 // "cuefinance-off-chain/node" subpath so they never reach a browser
 // bundle.
-export { walletDepositParts } from "@contracts-library/meshjs";
+export {
+  spendingPeriodStateToData,
+  walletDatumToData,
+  walletDepositParts,
+  type WalletConfig,
+  type WalletDatum,
+} from "@contracts-library/meshjs";
 
 export * from "./approval-policy.js";
 export * from "./contract.js";

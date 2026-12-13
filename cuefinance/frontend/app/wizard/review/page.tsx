@@ -4,6 +4,7 @@ import { BrowserWallet } from "@meshsdk/wallet";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import { appendEntry, recordFromWizard } from "@/lib/deployments-store";
 import {
   keyHashOfAddress,
   useWizard,
@@ -147,10 +148,20 @@ export default function WizardStep3() {
     try {
       const txHash = await submitSigned(provider, pending.signedTx);
       await waitForTxOnChain(provider, txHash);
+      const isLast = activeIndex === steps.length - 1;
       setState({
         stepTxHashes: { ...state.stepTxHashes, [activeStep.id]: txHash },
         created: true,
       });
+      if (isLast) {
+        // Persist the deployment for the Wallets page (same JSON shape the
+        // future backend B1 will store server-side).
+        const entry = recordFromWizard(
+          state,
+          (state.deployments ?? {}) as WizardDeployments,
+        );
+        if (entry) appendEntry(entry);
+      }
       setPending(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Submission failed — the round may need a rebuild.");

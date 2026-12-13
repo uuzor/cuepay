@@ -1,0 +1,59 @@
+import { TxBuilder, type NetworkInput, type TxWallet, type UTxO } from "@meshsdk/core";
+import { BrowserWallet } from "@meshsdk/wallet";
+import {
+  depositTeamWalletParts,
+  normalizeWalletUtxo,
+  plutusWalletScript,
+  walletDepositParts,
+} from "cuefinance-off-chain";
+
+import type { RegistryEntry } from "./deployments-store";
+import { decodeWalletDatum } from "./onchain-reads";
+import {
+  submitSigned,
+  waitForTxOnChain,
+  type ChainProvider,
+} from "./wizard-execute";
+
+// Shared real-deposit execution (wizard Step 4 + Wallets page dialog).
+// Datum is taken from the CURRENT on-chain wallet datum (decoded), so
+// advanced spender state (e.g. period accumulator) is preserved exactly.
+
+export async function depositToWallet(input: {
+  entry: RegistryEntry;
+  provider: ChainProvider;
+  network: NetworkInput;
+  payer: BrowserWallet;
+  lovelace: bigint;
+}): Promise<string> {
+  const { entry, provider, network, payer, lovelace } = input;
+  const unit = entry.walletHash + entry.walletTokenName;
+  const utxos = await provider.fetchAddressUTxOs(entry.walletAddress);
+  const walletUtxo = utxos.find((u: UTxO) =>
+    u.output.amount.some((a) => a.unit === unit && a.quantity === "1"),
+  );
+  if (!walletUtxo) {
+    throw new Error("Wallet UTxO not found on chain — mint may not be confirmed yet.");
+  }
+  const datum = decodeWalletDatum(walletUtxo) ?? { spenders: [], depositors: [] };
+  const deposit = [{ unit: "lovelace", quantity: lovelace.toString() }];
+  const parts = entry.governance === "native" && entry.walletDeployment
+    ? depositTeamWalletParts({
+        deployment: entry.walletDeployment,
+        walletUtxo,
+        datum,
+        deposit,
+      })
+    : walletDepositParts({
+        script: plutusWalletScript(entry.plutusWalletDeployment!),
+        walletUtxo: normalizeWalletUtxo(walletUtxo),
+        datum,
+        deposit,
+      });
+  const builder = new TxBuilder({ network, provider });
+  const built = await builder.build(parts, { payer: payer as unknown as TxWallet });
+  const signed = await payer.signTx(built.tx, true);
+  const txHash = await submitSigned(provider, signed);
+  await waitForTxOnChain(provider, txHash);
+  return txHash;
+}
