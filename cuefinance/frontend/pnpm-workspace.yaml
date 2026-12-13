@@ -1,8 +1,15 @@
 pmOnFail: ignore
+# Run scripts against the existing node_modules without pnpm's auto
+# verify/install pass (its source rebuild of chacha-native fails on
+# Node 24 headers in this environment; run `pnpm install` explicitly
+# after dependency changes instead).
+verifyDepsBeforeRun: false
 
 minimumReleaseAgeExclude:
   - '@next/*'
   - next
 
 allowBuilds:
+  '@firebase/util': true
   chacha-native: true
+  protobufjs: true
