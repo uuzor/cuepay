@@ -385,7 +385,7 @@ export async function upsertClient(
     label: client.label,
     email: client.email || undefined,
     address: client.address || undefined,
-    memberKeyHashes: memberKeyHashesOf(entry),
+    memberKeyHashes: await fetchTeamMemberKeyHashes(entry.walletHash, memberKeyHashesOf(entry)),
     updatedAt: Date.now(),
   };
   await setDoc(doc(clientsCol(entry.walletHash), id), JSON.parse(JSON.stringify(docData)), { merge: true });

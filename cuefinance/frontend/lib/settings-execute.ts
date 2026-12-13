@@ -111,8 +111,9 @@ export interface SettingsBuild {
   summary: string;
   targetRef: string;
   targetRefKind: "settings" | "wallet";
-  /** Full remaining value output for close ceremonies. */
   recipients?: string[];
+  /** Member profiles for the pending config (membership-sync fallback). */
+  proposedMembers?: { label: string; address: string; keyHash: string; role: string }[];
   applyAfter?: number;
 }
 
@@ -129,6 +130,9 @@ export async function buildProposeCeremony(
   const now = await chainNowMs(provider);
   // Bricked-config validation: distinct members, reachable threshold,
   // and enough members to ever satisfy deployment close thresholds.
+  for (const kh of newConfig.members) {
+    if (!/^[0-9a-f]{56}$/i.test(kh)) throw new Error(`invalid proposed member key hash: ${kh.slice(0, 16)}…`);
+  }
   const distinct = new Set(newConfig.members);
   if (distinct.size !== newConfig.members.length || newConfig.members.length === 0) {
     throw new Error("proposed member set must be non-empty with distinct key hashes");
@@ -243,6 +247,15 @@ export async function buildApplyCeremony(
     requiredKeyHashes: chosen,
     threshold: chosen.length,
     validUntil: now + 24 * 3600_000,
+    proposedMembers: live.pending.members.map((kh) => {
+      const m = entry.members.find((x) => x.keyHash?.toLowerCase() === kh.toLowerCase());
+      return {
+        label: m?.label ?? `Member ${kh.slice(0, 8)}`,
+        address: m?.address ?? "",
+        keyHash: kh,
+        role: m?.role ?? "approver",
+      };
+    }),
     summary: `Apply pending governance (${live.pending.threshold}-of-${live.pending.members.length}) on “${entry.workspaceName}”.`,
     targetRef: settingsRefOfUtxo(live.utxo),
     targetRefKind: "settings" as const,
@@ -450,8 +463,11 @@ export async function buildCloseSettingsCeremony(
     await fetchWalletUtxo(provider, entry);
     throw new Error("wallet still exists on-chain — close the wallet first, then settings");
   } catch (e) {
-    if (e instanceof Error && e.message.includes("close the wallet first")) throw e;
-    // not found = wallet gone, proceed
+    const msg = e instanceof Error ? e.message : "";
+    if (msg.includes("close the wallet first")) throw e;
+    // Only a genuine not-found means the wallet is gone; provider/indexer
+    // failures must not bypass the gate.
+    if (!msg.includes("not found")) throw e;
   }
   const live = await fetchLiveSettings(entry, provider);
   const payerKH = await payerKeyHash(payer);

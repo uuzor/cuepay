@@ -96,7 +96,8 @@ service cloud.firestore {
           && request.resource.data.teamId == resource.data.teamId
           && request.resource.data.walletLabel == resource.data.walletLabel
           && request.resource.data.get('employeeId', null) == resource.data.get('employeeId', null)
-          && request.resource.data.get('payrollRunId', null) == resource.data.get('payrollRunId', null);
+          && request.resource.data.get('payrollRunId', null) == resource.data.get('payrollRunId', null)
+          && request.resource.data.get('payoutsHash', null) == resource.data.get('payoutsHash', null);
         allow delete: if false;
       }
 
@@ -120,7 +121,10 @@ service cloud.firestore {
           && request.resource.data.teamId == resource.data.teamId
           && request.resource.data.subject == resource.data.subject
           && request.resource.data.summary == resource.data.summary
-          && request.resource.data.get('validUntil', null) == resource.data.get('validUntil', null);
+          && request.resource.data.get('validUntil', null) == resource.data.get('validUntil', null)
+          && request.resource.data.get('proposedMembers', null) == resource.data.get('proposedMembers', null)
+          && request.resource.data.get('newAllowlistRecipients', null) == resource.data.get('newAllowlistRecipients', null)
+          && request.resource.data.get('targetRefKind', null) == resource.data.get('targetRefKind', null);
         allow delete: if false;
       }
 
@@ -139,7 +143,8 @@ service cloud.firestore {
           && request.resource.data.teamId == resource.data.teamId
           && request.resource.data.createdBy == resource.data.createdBy
           && request.resource.data.createdAt == resource.data.createdAt
-          && request.resource.data.get('payrollRunId', null) == resource.data.get('payrollRunId', null);
+          && request.resource.data.get('payrollRunId', null) == resource.data.get('payrollRunId', null)
+          && request.resource.data.get('payoutsHash', null) == resource.data.get('payoutsHash', null);
         allow delete: if false;
       }
 
@@ -211,7 +216,21 @@ service cloud.firestore {
       allow update: if signedWallet()
         && request.auth.token.keyHash in resource.data.memberKeyHashes
         && request.auth.token.keyHash in request.resource.data.memberKeyHashes
-        && request.resource.data.memberKeyHashes == resource.data.memberKeyHashes;
+        && request.resource.data.memberKeyHashes == resource.data.memberKeyHashes
+        && request.resource.data.invoiceId == resource.data.invoiceId
+        && request.resource.data.walletHash == resource.data.walletHash
+        && request.resource.data.walletAddress == resource.data.walletAddress
+        && request.resource.data.walletTokenName == resource.data.walletTokenName
+        && request.resource.data.governance == resource.data.governance
+        && request.resource.data.settingsPolicyId == resource.data.settingsPolicyId
+        && request.resource.data.settingsAddress == resource.data.settingsAddress
+        && request.resource.data.get('walletDeployment', null) == resource.data.get('walletDeployment', null)
+        && request.resource.data.get('plutusWalletDeployment', null) == resource.data.get('plutusWalletDeployment', null)
+        && request.resource.data.escrowParams.amountLovelace == resource.data.escrowParams.amountLovelace
+        && request.resource.data.escrowParams.expiry == resource.data.escrowParams.expiry
+        && request.resource.data.escrowParams.releaseAddress == resource.data.escrowParams.releaseAddress
+        && request.resource.data.escrowParams.assetPolicyId == resource.data.escrowParams.assetPolicyId
+        && request.resource.data.escrowParams.assetName == resource.data.escrowParams.assetName;
       allow delete: if false;
     }
 

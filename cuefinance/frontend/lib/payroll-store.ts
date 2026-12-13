@@ -27,6 +27,7 @@ import {
 import { clientDb, firebaseConfigured } from "./firebase";
 import type { RegistryEntry } from "./deployments-store";
 import { memberKeyHashesOf, walletLabelOf, type StoredRequest } from "./requests-store";
+import { fetchTeamMemberKeyHashes } from "./teams-store";
 
 export interface EmployeeDoc {
   id: string;
@@ -88,7 +89,7 @@ export async function upsertEmployee(
     address: emp.address,
     defaultAmount: emp.defaultAmount,
     active: emp.active ?? true,
-    memberKeyHashes: memberKeyHashesOf(entry),
+    memberKeyHashes: await fetchTeamMemberKeyHashes(entry.walletHash, memberKeyHashesOf(entry)),
     updatedAt: Date.now(),
   };
   await setDoc(doc(employeesCol(entry.walletHash), emp.id), clean, { merge: true });
@@ -126,7 +127,7 @@ export async function createPayrollRunDocs(
     lines,
   });
   const col = collection(clientDb(), "teams", entry.walletHash, "requests");
-  const memberKeyHashes = memberKeyHashesOf(entry);
+  const memberKeyHashes = await fetchTeamMemberKeyHashes(entry.walletHash, memberKeyHashesOf(entry));
   // Atomic writeBatch: a mid-loop failure cannot leave a partial run.
   const batch = writeBatch(clientDb());
   for (const req of domain) {

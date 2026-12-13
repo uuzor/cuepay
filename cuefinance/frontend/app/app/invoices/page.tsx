@@ -14,7 +14,7 @@ import { useRegistry } from "@/lib/use-registry";
 import { useSelectedTeam } from "@/lib/team-select";
 import { currentWalletKeyHash } from "@/lib/wallet-auth";
 import { walletLabelOf } from "@/lib/requests-store";
-import { setDoc, doc, collection } from "firebase/firestore";
+import { doc, collection, writeBatch } from "firebase/firestore";
 import { clientDb } from "@/lib/firebase";
 
 const TABS = ["all", "draft", "sent", "partially_paid", "paid", "credited", "void"] as const;
@@ -69,6 +69,9 @@ export default function InvoicesPage() {
       const parsed = parseInvoicesCsv(csvText);
       if (parsed.length === 0) throw new Error("no invoice rows found");
       for (const inv of parsed) {
+        if (inv.dueAt !== undefined && Number.isNaN(inv.dueAt)) {
+          throw new Error(`invoice ${inv.id}: due_at is not a valid timestamp`);
+        }
         for (const a of inv.amount) {
           if (!/^\d+$/.test(a.quantity) || BigInt(a.quantity) <= 0n) {
             throw new Error(`invoice ${inv.id}: quantity must be a positive integer`);
@@ -78,10 +81,14 @@ export default function InvoicesPage() {
         if (existing) throw new Error(`invoice ${inv.id} already exists — refusing partial import`);
       }
       const col = collection(clientDb(), "teams", team.walletHash, "invoices");
+      const batch = writeBatch(clientDb());
       const memberKeyHashes = team.members.map((m) => m.keyHash).filter((h): h is string => !!h);
       for (const inv of parsed) {
+        const aggregated = new Map<string, bigint>();
+        for (const a of inv.amount) aggregated.set(a.unit, (aggregated.get(a.unit) ?? 0n) + BigInt(a.quantity));
         const stored: StoredInvoice = {
           ...inv,
+          amount: [...aggregated.entries()].map(([unit, quantity]) => ({ unit, quantity: quantity.toString() })),
           createdAt: Date.now(),
           teamId: team.walletHash,
           walletLabel: walletLabelOf(team),
@@ -95,8 +102,9 @@ export default function InvoicesPage() {
           },
           history: [{ at: Date.now(), by: keyHash, event: "created", detail: "csv-import" }],
         };
-        await setDoc(doc(col, inv.id), stored);
+        batch.set(doc(col, inv.id), stored);
       }
+      await batch.commit();
       setNotice(`Imported ${parsed.length} invoice draft(s) from CSV.`);
       setShowImport(false);
       setCsvText("");

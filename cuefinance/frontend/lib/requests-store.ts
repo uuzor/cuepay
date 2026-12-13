@@ -30,6 +30,7 @@ import {
 } from "cuefinance-off-chain";
 
 import { clientDb, firebaseConfigured } from "./firebase";
+import { fetchTeamMemberKeyHashes } from "./teams-store";
 import type { RegistryEntry } from "./deployments-store";
 
 export type Role = Approval["role"];
@@ -47,7 +48,16 @@ export type StoredRequest = PaymentRequest & {
 };
 
 export function teamPolicy(entry: RegistryEntry): ApprovalPolicy {
-  return entry.approvalPolicy ?? { defaultApprovals: 1 };
+  const stored = entry.approvalPolicy ?? { defaultApprovals: 1 };
+  // Tiers persist as strings (Firestore/JSON cannot hold BigInt); convert
+  // back at this single funnel so all consumers see bigint domain values.
+  return {
+    ...stored,
+    tiers: stored.tiers?.map((t) => ({
+      ...t,
+      minLovelace: BigInt(String(t.minLovelace)),
+    })),
+  };
 }
 
 export function memberRoleOf(entry: RegistryEntry, keyHash: string): Role {
@@ -103,7 +113,7 @@ export async function createRequestDoc(
   });
   const stored: StoredRequest = {
     ...domain,
-    memberKeyHashes: memberKeyHashesOf(entry),
+    memberKeyHashes: await fetchTeamMemberKeyHashes(entry.walletHash, memberKeyHashesOf(entry)),
     history: [{ at: now, by: makerKeyHash, event: "created" }],
   };
   await setDoc(doc(requestsCol(entry.walletHash), domain.id), stored);

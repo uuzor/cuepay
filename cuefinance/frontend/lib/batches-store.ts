@@ -21,7 +21,10 @@ import {
   chunkBatchItems,
   isApproved,
   lovelaceOf,
+  payrollWalletPolicy,
+  periodBucket,
   selectBatchItems,
+  WEEK_MS,
   type BatchItem,
   type PaymentRequest,
   type SkippedRequest,
@@ -36,7 +39,7 @@ import {
   teamPolicy,
   type StoredRequest,
 } from "./requests-store";
-import { fetchWalletUtxo, PAYROLL_WEEKLY_CAP_LOVELACE } from "./spend-execute";
+import { chainNowMs, fetchWalletUtxo, PAYROLL_WEEKLY_CAP_LOVELACE } from "./spend-execute";
 import type { ChainProvider } from "./wizard-execute";
 
 export interface BatchChunkPayout {
@@ -56,6 +59,7 @@ export interface BatchChunk {
 
 export interface BatchDoc {
   id: string;
+  payoutsHash?: string;
   teamId: string;
   payrollRunId?: string;
   requestIds: string[];
@@ -78,25 +82,38 @@ function requestsCol(teamId: string) {
 }
 
 /** Remaining weekly period allowance from the live wallet datum, when readable. */
+/** SHA-256 of the frozen chunk payouts (tamper-evidence for rules-mutable chunks). */
+export async function computePayoutsHash(chunks: BatchChunk[]): Promise<string> {
+  const payload = JSON.stringify(chunks.map((c) => c.payouts));
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(payload));
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
 async function remainingWeeklyAllowance(
   entry: RegistryEntry,
   provider: ChainProvider,
 ): Promise<bigint | null> {
+  if (!entry.walletDeployment) return null;
   try {
     const walletUtxo = await fetchWalletUtxo(provider, entry);
     const datum = decodeWalletDatum(walletUtxo);
     if (!datum) return null;
-    // Period state lives on the payroll period script entry; without a
-    // decodable one we cannot prove headroom — return null (no cap filter).
-    for (const s of datum.spenders) {
-      const st = periodStateOf(s.data);
-      if (st) {
-        return st.accSpend >= PAYROLL_WEEKLY_CAP_LOVELACE
-          ? 0n
-          : PAYROLL_WEEKLY_CAP_LOVELACE - st.accSpend;
-      }
-    }
-    return PAYROLL_WEEKLY_CAP_LOVELACE;
+    const policy = payrollWalletPolicy(entry.walletDeployment, {
+      recipients: entry.allowlistRecipients ?? entry.members.map((m) => m.address),
+      weeklyMaxLovelace: PAYROLL_WEEKLY_CAP_LOVELACE,
+      feeCapLovelace: 5_000_000n,
+    });
+    const periodEntry = datum.spenders.find((s2) => s2.scriptHash === policy.periodScriptHash);
+    if (!periodEntry) return null;
+    const st = periodStateOf(periodEntry.data);
+    if (!st) return null;
+    const now = await chainNowMs(provider);
+    const bucket = periodBucket(now, WEEK_MS);
+    // Period state stores the bucket END; a stale period means full allowance.
+    if (st.period !== bucket.end) return PAYROLL_WEEKLY_CAP_LOVELACE;
+    return st.accSpend >= PAYROLL_WEEKLY_CAP_LOVELACE
+      ? 0n
+      : PAYROLL_WEEKLY_CAP_LOVELACE - st.accSpend;
   } catch {
     return null;
   }
@@ -166,6 +183,14 @@ export async function createBatchForRequests(
       status: "pending" as const,
     })),
     status: "executing",
+    payoutsHash: await computePayoutsHash(
+      chunks.map((chunk, index) => ({
+        index,
+        requestIds: chunk.map((c) => c.requestId),
+        payouts: chunk.map((c) => ({ address: c.payout.address, amount: c.payout.amount })),
+        status: "pending" as const,
+      })),
+    ),
     createdBy: makerKeyHash,
     createdAt: Date.now(),
     memberKeyHashes: memberKeyHashesOf(entry),
@@ -260,6 +285,9 @@ export async function setChunkCeremony(
     if (chunk.status !== "pending" || chunk.ceremonyId) {
       throw new Error(`chunk ${index} is ${chunk.status} — a ceremony already exists`);
     }
+    if (index > 0 && cur.chunks[index - 1]?.status !== "submitted") {
+      throw new Error("previous chunk must be submitted before building the next ceremony");
+    }
     tx.set(ref, {
       ...cur,
       chunks: cur.chunks.map((c) =>
@@ -283,7 +311,8 @@ export async function resetChunkCeremony(
     if (!snap.exists()) throw new Error("batch not found");
     const cur = snap.data() as BatchDoc;
     const chunk = cur.chunks[index];
-    if (!chunk || chunk.status !== "signing" || chunk.ceremonyId !== ceremonyId) return;
+    if (!chunk || chunk.index !== index) throw new Error(`chunk ${index} not found`);
+    if (chunk.status !== "signing" || chunk.ceremonyId !== ceremonyId) return;
     tx.set(ref, {
       ...cur,
       chunks: cur.chunks.map((c) => {

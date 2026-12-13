@@ -30,10 +30,43 @@ export function txBodyHex(txHex: string): string {
 
 /** Number of vkey witnesses in a tx CBOR (witness set map key 0). */
 export function witnessCount(txHex: string): number {
+  return witnessKeyHashes(txHex).length;
+}
+
+/** Payment key hashes (blake2b-224 of each vkey witness pubkey) in a tx. */
+export function witnessKeyHashes(txHex: string): string[] {
   const decoded = decodeCbor(hexToBytes(txHex));
-  if (!Array.isArray(decoded) || !(decoded[1] instanceof Map)) return 0;
+  if (!Array.isArray(decoded) || !(decoded[1] instanceof Map)) return [];
   const vkeys = (decoded[1] as Map<unknown, unknown>).get(0);
-  return Array.isArray(vkeys) ? vkeys.length : 0;
+  if (!Array.isArray(vkeys)) return [];
+  const out: string[] = [];
+  for (const entry of vkeys) {
+    if (Array.isArray(entry) && entry[0] instanceof Uint8Array && entry[0].length === 32) {
+      out.push(bytesToHex(hashVkey(entry[0])));
+    }
+  }
+  return out;
+}
+
+let sodiumReady: Promise<typeof import("libsodium-wrappers-sumo").default> | null = null;
+function hashVkey(pub: Uint8Array): Uint8Array {
+  // Synchronous blake2b-224 via the already-loaded sodium module attached
+  // during appendSignature's async preparation (see ensureSodium below);
+  // falling back to a tiny pure-JS path is unnecessary in practice.
+  const sodium = (hashVkey as unknown as { _sodium?: { crypto_generichash: (n: number, m: Uint8Array) => Uint8Array } })._sodium;
+  if (!sodium) throw new Error("sodium not initialized");
+  return sodium.crypto_generichash(28, pub);
+}
+async function ensureSodium() {
+  if (!sodiumReady) {
+    sodiumReady = (async () => {
+      const sodium = (await import("libsodium-wrappers-sumo")).default;
+      await sodium.ready;
+      (hashVkey as unknown as { _sodium?: unknown })._sodium = sodium;
+      return sodium;
+    })();
+  }
+  return sodiumReady;
 }
 
 export interface CeremonySubject {
@@ -89,8 +122,11 @@ export async function createCeremony(
 ): Promise<string> {
   requireConfigured();
   const id = crypto.randomUUID();
+  const { fetchTeamMemberKeyHashes } = await import("./teams-store");
+  const memberKeyHashes = await fetchTeamMemberKeyHashes(teamId, data.memberKeyHashes);
   const docData: CeremonyDoc = {
     ...data,
+    memberKeyHashes,
     status: "collecting",
     signatures: {},
     createdAt: Date.now(),
@@ -127,6 +163,7 @@ export async function appendSignature(
   newCurrentTx: string,
 ): Promise<void> {
   requireConfigured();
+  await ensureSodium();
   const ref = doc(ceremoniesCol(teamId), ceremonyId);
   await runTransaction(clientDb(), async (tx) => {
     const snap = await tx.get(ref);
@@ -134,14 +171,24 @@ export async function appendSignature(
     const cur = snap.data() as CeremonyDoc;
     if (cur.status !== "collecting") throw new Error(`ceremony is ${cur.status}`);
     if (cur.signatures[keyHash]) throw new Error("already signed");
+    if (!cur.memberKeyHashes.includes(keyHash)) throw new Error("signer is not a team member");
     if (cur.currentTx !== expectedCurrentTx) {
       throw new Error("ceremony changed since you viewed it — re-sign the latest transaction");
     }
     if (txBodyHex(newCurrentTx) !== txBodyHex(cur.unsignedTx)) {
       throw new Error("transaction body does not match the original unsigned transaction — refusing");
     }
-    if (witnessCount(newCurrentTx) !== witnessCount(cur.currentTx) + 1) {
-      throw new Error("appended transaction does not add exactly one witness");
+    {
+      const prev = witnessKeyHashes(cur.currentTx);
+      const next = witnessKeyHashes(newCurrentTx);
+      const remaining = [...next];
+      for (const h of prev) {
+        const idx = remaining.indexOf(h);
+        if (idx >= 0) remaining.splice(idx, 1);
+      }
+      if (remaining.length !== 1 || remaining[0] !== keyHash) {
+        throw new Error("appended transaction does not add exactly this signer's witness");
+      }
     }
     tx.set(ref, {
       ...cur,
@@ -192,6 +239,9 @@ export async function finalizeCeremony(
       if (cur.txHash === txHash) return;
       throw new Error("ceremony already submitted with a different tx");
     }
+    if (cur.status === "submitting" && cur.txHash && cur.txHash !== txHash) {
+      throw new Error("submitting txHash mismatch (precomputed vs submitted)");
+    }
     if (cur.status === "void") throw new Error("ceremony is void");
     tx.set(ref, { ...cur, status: "submitted", txHash });
   });
@@ -212,6 +262,23 @@ export async function voidCeremony(
     if (cur.status !== "collecting") {
       throw new Error(`cannot void ceremony in status ${cur.status}`);
     }
+    tx.set(ref, { ...cur, status: "void", voidReason: reason });
+  });
+}
+
+/** Force-void a stuck `submitting` ceremony whose tx never landed (checked by caller). */
+export async function forceVoidSubmitting(
+  teamId: string,
+  ceremonyId: string,
+  reason: string,
+): Promise<void> {
+  requireConfigured();
+  const ref = doc(ceremoniesCol(teamId), ceremonyId);
+  await runTransaction(clientDb(), async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists()) throw new Error("ceremony not found");
+    const cur = snap.data() as CeremonyDoc;
+    if (cur.status !== "submitting") throw new Error(`cannot force-void ceremony in status ${cur.status}`);
     tx.set(ref, { ...cur, status: "void", voidReason: reason });
   });
 }

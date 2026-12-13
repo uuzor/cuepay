@@ -251,7 +251,7 @@ export async function buildSpendTx(
           throw new Error(`payout to ${p.address.slice(0, 18)}… is not in the wallet allowlist`);
         }
       }
-      if (st && st.period === periodBucket(validFrom, WEEK_MS).start) {
+      if (st && st.period === periodBucket(validFrom, WEEK_MS).end) {
         if (st.accSpend + totalLovelace > PAYROLL_WEEKLY_CAP_LOVELACE) {
           throw new Error("payout would exceed the weekly period cap");
         }

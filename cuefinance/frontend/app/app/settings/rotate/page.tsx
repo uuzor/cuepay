@@ -85,11 +85,13 @@ export default function RotatePage() {
   const [currentTx, setCurrentTx] = useState<string | null>(null);
   const [signedBy, setSignedBy] = useState<string[]>([]);
   const [done, setDone] = useState(false);
+  const [stepTxHashes, setStepTxHashes] = useState<Record<string, string>>({});
   const [newAdmin, setNewAdmin] = useState<NativeAdmin | null>(null);
   const [newSettingsDep, setNewSettingsDep] = useState<TeamSettingsDeployment | null>(null);
   const [newWalletDep, setNewWalletDep] = useState<TeamWalletDeployment | null>(null);
   const creatorBwRef = useRef<BrowserWallet | null>(null);
   const lastSignerBwRef = useRef<BrowserWallet | null>(null);
+  const payerKHRef = useRef<string | null>(null);
   const [payerKH, setPayerKH] = useState<string | null>(null);
 
   useEffect(() => {
@@ -123,12 +125,13 @@ export default function RotatePage() {
           newWalletDep,
           payerKH,
           done,
+          stepTxHashes,
         }),
       );
     } catch {
       // storage unavailable — session stays in memory
     }
-  }, [started, team, rows, threshold, stepIdx, currentTx, signedBy, newAdmin, newSettingsDep, newWalletDep, payerKH, done]);
+  }, [started, team, rows, threshold, stepIdx, currentTx, signedBy, newAdmin, newSettingsDep, newWalletDep, payerKH, done, stepTxHashes]);
 
   useEffect(() => {
     if (!team || rows.length > 0) return;
@@ -147,6 +150,7 @@ export default function RotatePage() {
         newWalletDep?: TeamWalletDeployment | null;
         payerKH?: string | null;
         done?: boolean;
+        stepTxHashes?: Record<string, string>;
       };
       if (sess.teamWalletHash !== team.walletHash || !sess.rows?.length) return;
       setRows(sess.rows);
@@ -159,6 +163,7 @@ export default function RotatePage() {
       setNewWalletDep(sess.newWalletDep ?? null);
       setPayerKH(sess.payerKH ?? null);
       setDone(!!sess.done);
+      setStepTxHashes(sess.stepTxHashes ?? {});
       setStarted(true);
       setNotice("Rotation session restored — continue from the current step.");
     } catch {
@@ -212,9 +217,12 @@ export default function RotatePage() {
     creatorBwRef.current = bw;
     try {
       const addr = await bw.getChangeAddress();
-      setPayerKH(deserializeAddress(addr).pubKeyHash ?? null);
+      const kh = deserializeAddress(addr).pubKeyHash ?? null;
+      setPayerKH(kh);
+      payerKHRef.current = kh;
     } catch {
       setPayerKH(null);
+      payerKHRef.current = null;
     }
     return bw;
   }
@@ -226,8 +234,16 @@ export default function RotatePage() {
     const network = await resolveClientNetwork(provider);
     const builder = new TxBuilder({ network, provider });
     const payer = bw as unknown as TxWallet;
-    const chosenNew = newHashes.slice(0, threshold);
-    const chosenOld = oldHashes.slice(0, team.threshold);
+    const pick = (source: string[], required: number): string[] => {
+      const base = source.slice(0, required);
+      const payerHash = payerKHRef.current;
+      if (payerHash && source.includes(payerHash) && !base.includes(payerHash) && base.length > 0) {
+        base[base.length - 1] = payerHash;
+      }
+      return base;
+    };
+    const chosenNew = pick(newHashes, threshold);
+    const chosenOld = pick(oldHashes, team.threshold);
 
     if (step.id === "register") {
       const admin = createNativeAdmin(newHashes, threshold);
@@ -309,7 +325,7 @@ export default function RotatePage() {
       let oldContinuation = oldDatum;
       if (team.template === "payroll") {
         const policy = payrollWalletPolicy(team.walletDeployment, {
-          recipients: team.members.map((m) => m.address),
+          recipients: team.allowlistRecipients ?? team.members.map((m) => m.address),
           weeklyMaxLovelace: 100_000_000n,
           feeCapLovelace: 5_000_000n,
         });
@@ -323,7 +339,7 @@ export default function RotatePage() {
         // Cap preflight: never build a tranche exceeding the remaining
         // weekly allowance (remainder stays for a later period / close).
         const bucketNow = periodBucket(now, WEEK_MS);
-        if (st && st.period === bucketNow.start) {
+        if (st && st.period === bucketNow.end) {
           const CAP = 100_000_000n;
           const remaining = CAP > st.accSpend ? CAP - st.accSpend : 0n;
           if (remaining <= 0n) {
@@ -421,6 +437,7 @@ export default function RotatePage() {
       settingsDeployment: newSettingsDep,
       createdAt: Date.now(),
       templatePoliciesApplied: team.template === "payroll",
+      allowlistRecipients: team.template === "payroll" ? rows.map((r) => r.address) : undefined,
       approvalPolicy: team.approvalPolicy,
       status: "active",
     };
@@ -472,31 +489,48 @@ export default function RotatePage() {
     });
   }
 
+  async function advanceAfterConfirm(txHash: string) {
+    if (!step) return;
+    if (step.id === "transfer") {
+      await recordNewGeneration();
+      setNotice("Funds transferred — new generation recorded. Continue closing the old generation.");
+    }
+    if (stepIdx >= steps.length - 1) {
+      setDone(true);
+      try {
+        sessionStorage.removeItem("cuefinance-rotation-session-v1");
+      } catch {}
+      if (newWalletDep) {
+        selectTeam(teamWalletAddress(newWalletDep, 0).walletHash);
+      }
+      setNotice("Rotation complete — old generation closed. The new team is live in your registry.");
+    } else {
+      setStepIdx(stepIdx + 1);
+      setCurrentTx(null);
+      setSignedBy([]);
+      setNotice(`Step confirmed (${txHash.slice(0, 12)}…).`);
+    }
+  }
+
   async function submitCurrent() {
     if (!currentTx || !step) return;
     await run(async () => {
       const provider = createChainProvider();
       const txHash = await submitSigned(provider, currentTx);
+      setStepTxHashes((prev) => ({ ...prev, [step.id]: txHash }));
       await waitForTxOnChain(provider, txHash);
-      if (step.id === "transfer") {
-        await recordNewGeneration();
-        setNotice("Funds transferred — new generation recorded. Continue closing the old generation.");
-      }
-      if (stepIdx >= steps.length - 1) {
-        setDone(true);
-        try {
-          sessionStorage.removeItem("cuefinance-rotation-session-v1");
-        } catch {}
-        if (newWalletDep) {
-          selectTeam(teamWalletAddress(newWalletDep, 0).walletHash);
-        }
-        setNotice("Rotation complete — old generation closed. The new team is live in your registry.");
-      } else {
-        setStepIdx(stepIdx + 1);
-        setCurrentTx(null);
-        setSignedBy([]);
-        setNotice(`Step confirmed (${txHash.slice(0, 12)}…).`);
-      }
+      await advanceAfterConfirm(txHash);
+    });
+  }
+
+  async function resumeConfirm() {
+    if (!step) return;
+    const txHash = stepTxHashes[step.id];
+    if (!txHash) return;
+    await run(async () => {
+      const provider = createChainProvider();
+      await waitForTxOnChain(provider, txHash);
+      await advanceAfterConfirm(txHash);
     });
   }
 
@@ -616,9 +650,14 @@ export default function RotatePage() {
                     Sign with {w.name}
                   </button>
                 ))}
-                {currentTx && signedBy.length >= step.required && (
+                {currentTx && signedBy.length >= step.required && !stepTxHashes[step.id] && (
                   <button disabled={busy} onClick={() => void submitCurrent()} className="rounded-full bg-[#163300] px-4 py-2 text-sm font-medium text-white disabled:opacity-50">
                     {busy ? "Submitting…" : "Submit step"}
+                  </button>
+                )}
+                {stepTxHashes[step.id] && (
+                  <button disabled={busy} onClick={() => void resumeConfirm()} className="rounded-full border border-[#163300] px-4 py-2 text-sm font-medium disabled:opacity-50">
+                    {busy ? "Checking…" : "Resume confirmation check"}
                   </button>
                 )}
               </div>

@@ -1,0 +1,137 @@
+Killing existing yaci-cli process and its subprocesses with PID: 107042
+Failed to kill process tree for PID 107042: kill ESRCH
+yaci-cli process started with PID: 112149
+08:23:07,971 |-INFO in ch.qos.logback.classic.LoggerContext[default] - Found logback-core version ?
+08:23:07,971 |-INFO in ch.qos.logback.classic.LoggerContext[default] - Found logback-classic version ?
+08:23:07,971 |-WARN in ch.qos.logback.classic.LoggerContext[default] - Versions of logback-classic and ? are different or unknown.
+08:23:07,984 |-INFO in ch.qos.logback.classic.util.ContextInitializer@4f0fb464 - Here is a list of configurators discovered as a service, by rank: 
+08:23:07,984 |-INFO in ch.qos.logback.classic.util.ContextInitializer@4f0fb464 -   org.springframework.boot.logging.logback.RootLogLevelConfigurator
+08:23:07,984 |-INFO in ch.qos.logback.classic.util.ContextInitializer@4f0fb464 - They will be invoked in order until ExecutionStatus.DO_NOT_INVOKE_NEXT_IF_ANY is returned.
+08:23:07,984 |-INFO in ch.qos.logback.classic.util.ContextInitializer@4f0fb464 - Constructed configurator of type class org.springframework.boot.logging.logback.RootLogLevelConfigurator
+08:23:07,984 |-INFO in ch.qos.logback.classic.util.ContextInitializer@4f0fb464 - org.springframework.boot.logging.logback.RootLogLevelConfigurator.configure() call lasted 0 milliseconds. ExecutionStatus=INVOKE_NEXT_IF_ANY
+08:23:07,984 |-INFO in ch.qos.logback.classic.util.ContextInitializer@4f0fb464 - Trying to configure with ch.qos.logback.classic.util.DefaultJoranConfigurator
+08:23:07,985 |-INFO in ch.qos.logback.classic.util.ContextInitializer@4f0fb464 - Constructed configurator of type class ch.qos.logback.classic.util.DefaultJoranConfigurator
+08:23:07,985 |-INFO in ch.qos.logback.classic.LoggerContext[default] - Could NOT find resource [logback-test.xml]
+08:23:07,985 |-INFO in ch.qos.logback.classic.LoggerContext[default] - Could NOT find resource [logback.xml]
+08:23:07,985 |-INFO in ch.qos.logback.classic.util.ContextInitializer@4f0fb464 - ch.qos.logback.classic.util.DefaultJoranConfigurator.configure() call lasted 0 milliseconds. ExecutionStatus=INVOKE_NEXT_IF_ANY
+08:23:07,985 |-INFO in ch.qos.logback.classic.util.ContextInitializer@4f0fb464 - Trying to configure with ch.qos.logback.classic.BasicConfigurator
+08:23:07,985 |-INFO in ch.qos.logback.classic.util.ContextInitializer@4f0fb464 - Constructed configurator of type class ch.qos.logback.classic.BasicConfigurator
+08:23:07,985 |-INFO in ch.qos.logback.classic.BasicConfigurator@1afcdfe5 - Setting up default configuration.
+08:23:07,990 |-INFO in ch.qos.logback.core.ConsoleAppender[console] - NOTE: Writing to the console can be slow. Try to avoid logging to the 
+08:23:07,990 |-INFO in ch.qos.logback.core.ConsoleAppender[console] - console in production environments, especially in high volume systems.
+08:23:07,990 |-INFO in ch.qos.logback.core.ConsoleAppender[console] - See also https://logback.qos.ch/codes.html#slowConsole
+08:23:07,990 |-INFO in ch.qos.logback.classic.util.ContextInitializer@4f0fb464 - ch.qos.logback.classic.BasicConfigurator.configure() call lasted 5 milliseconds. ExecutionStatus=NEUTRAL
+
+08:23:07,971 |-WARN in ch.qos.logback.classic.LoggerContext[default] - Versions of logback-classic and ? are different or unknown.
+
+,--.   ,--.            ,--.         ,-----.,--.   ,--.
+ \  `.'  /,--,--. ,---.`--'        '  .--./|  |   |  |
+  '.    /' ,-.  || .--',--.        |  |    |  |   |  |
+    |  | \ '-'  |\ `--.|  |        '  '--'\|  '--.|  |
+    `--'  `--`--' `---'`--'         `-----'`-----'`--'
+          [0;103m [1;95m A BloxBean Project - 0.12.0 (commit: 092380c) [0m
+
+2026-12-13 08:23:08,222 112149 [           main] WARN  org.jline                                - Unable to create a system terminal, creating a dumb terminal (enable debug logging for more information)
+2026-12-13 08:23:08,328 112149 [           main] WARN  o.s.m.p.r.SyncStatelessMcpResourceProvider - No resource methods found in the provided resource objects: []
+2026-12-13 08:23:08,328 112149 [           main] WARN  o.s.m.p.r.SyncStatelessMcpResourceProvider - No resource methods found in the provided resource objects: []
+2026-12-13 08:23:08,328 112149 [           main] WARN  o.s.m.p.p.SyncStatelessMcpPromptProvider - No prompt methods found in the provided prompt objects: []
+2026-12-13 08:23:08,328 112149 [           main] WARN  o.s.m.p.c.SyncStatelessMcpCompleteProvider - No complete methods found in the provided complete objects: []
+2026-12-13 08:23:08,332 112149 [           main] WARN  o.s.m.p.t.SyncStatelessMcpToolProvider   - No tool methods found in the provided tool objects: []
+[0;93m💡 [0mcardano-node already exists in /home/codespace/.yaci-cli/cardano-node/bin/cardano-node
+[0;93m💡 [0mUse --overwrite to overwrite the existing cardano-node
+[0;93m💡 [0myaci-store-n2c already exists in /home/codespace/.yaci-cli/components/store/yaci-store-n2c
+[0;93m💡 [0mUse --overwrite to overwrite the existing yaci-store
+[0;93m💡 [0myaci-store-all already exists in /home/codespace/.yaci-cli/components/store/yaci-store-all
+[0;93m💡 [0mUse --overwrite to overwrite the existing yaci-store
+[0;93m💡 [0mogmios already exists in /home/codespace/.yaci-cli/components/ogmios/bin/ogmios
+[0;93m💡 [0mUse --overwrite to overwrite the existing ogmios
+[0;93m💡 [0mYano already exists in /home/codespace/.yaci-cli/components/yano/yano
+[0;93m💡 [0mUse --overwrite to overwrite the existing yano
+[0;93m💡 [0mDeleted pid file : node.pid
+[0;93m💡 [0mDeleted pid file : submit-api.pid
+[0;93m💡 [0mDeleted pid file : ogmios.pid
+[0;93m💡 [0mDeleted pid file : yaci-store.pid
+[0;34m✅ [0mDelete existing folder
+[0;34m✅ [0mCreate cluster folder !!!
+[0;93m💡 [0mSecurity parameter : 100
+[0;34m✅ [0mSlot length updated in genesis.json
+[0;34m✅ [0mUpdated configuration.json
+[0;34m✅ [0mCopied default keys
+[0;34m✅ [0mUpdate ports
+[0;34m✅ [0mCreate Cluster : default
+
+[0;93m[💡 Admin Port] [0m10000
+[1;36m###### Node Details ######[0m
+[0;93m[💡 Node port] [0m3001
+[0;93m[💡 Node Socket Paths] [0m
+/home/codespace/.yaci-cli/local-clusters/default/node/node.sock
+[0;93m[💡 Submit Api Port] [0m8090
+[0;93m[💡 Protocol Magic] [0m42
+[0;93m[💡 Block Time] [0m1.0 sec
+[0;93m[💡 Slot Length] [0m1.0 sec
+[0;93m[💡 Start Time] [0m0
+[0;93m[💡 Epoch Length] [0m600
+[0;93m[💡 Security Param] [0m100
+[0;93m[💡 SlotsPerKESPeriod] [0m10000000
+[0;93m[💡 Node Mode] [0mcompanion
+[0;93m[💡 Node Mode Detail] [0mYano bootstraps the chain, then Haskell node takes over
+
+
+[1;36m#################### Yaci Store ####################[0m
+[0;93m[💡 Yaci Store HTTP Port] [0mlocalhost:8080
+[0;93m[💡 Yaci Store Swagger UI] [0mhttp://localhost:8080/swagger-ui.html
+[0;93m[💡 Yaci Store Base API URL (BF compatible)] [0mhttp://localhost:8080/api/v1/
+
+
+[1;36m#################### Ogmios ####################[0m
+[0;93m[💡 Ogmios Port] [0mlocalhost:1337
+[0;93m[💡 Ogmios WebSocket URL] [0mws://localhost:1337
+
+
+[1;36m#################### Wallet SDK / CIP-30 ####################[0m
+[0;93m[💡 Wallet Demo] [0mhttp://localhost:10000/wallet
+[0;93m[💡 Wallet SDK JS] [0mhttp://localhost:10000/wallet-sdk.js
+[0;93m[💡 Injected Wallet] [0mwindow.cardano.yacidevkit
+
+
+[1;36m#################### MCP Server ####################[0m
+[0;93m[💡 MCP URL] [0mhttp://localhost:10000/mcp
+[0;93m[💡 MCP Tools] [0mdevnet_status, devnet_reset, devnet_topup, devnet_utxos, devnet_submit_tx
+[0;93m[💡 MCP config (.mcp.json)] [0m
+{
+  "mcpServers": {
+    "yaci-devkit": {
+      "url": "http://localhost:10000/mcp"
+    }
+  }
+}
+[0;34m✅ [0mUpdated Start time
+[1;36mStarting Yano companion bootstrap...[0m
+[0;93m💡 [0mCopied Yano bundled devnet config as base
+[0;93m💡 [0mAligned protocol-param.json with DevKit genesis
+[0;93m💡 [0mYano config prepared at /home/codespace/.yaci-cli/local-clusters/default/yano-config/network/devnet
+[0;93m💡 [0mYano backfill block interval : automatic (derived from genesis)
+  Starting Yano (past-time-travel, n2n port 14447, HTTP port 6060) ...
+  Starting Yano (past-time-travel, n2n port 14447, HTTP port 6060): started (4s)
+[0;34m✅ [0mYano is ready
+[0;93m💡 [0mShifting genesis back 3 epochs for protocol param enactment...
+[0;34m✅ [0mShifted genesis back by 3 epochs
+[0;93m💡 [0mRunning chain bootstrap step: cost-model-governance
+[0;93m💡 [0mWaiting for Yano protocol parameters to become available...
+[0;34m✅ [0mYano protocol parameters are available
+[0;93m💡 [0mUsing Plutus cost models file: plutus-costmodels-v11.json
+Registering stake credential, DRep, and delegating voting power...
+[0;34m✅ [0mStake + DRep registered, voting power delegated. Tx# : 1ca26b081650ea051b647b009ae2f1848a65b7f917cb75d2a1d58053804089e8
+[0;93m💡 [0mTX confirmed at block height 1
+Submitting Plutus cost models governance proposal...
+[0;34m✅ [0mPlutus cost models governance proposal submitted. Tx# : 5f0114373aab878949a2707b885d5a38e9e3156bd3b10873aaaabac5ed12c827
+[0;93m💡 [0mTX confirmed at block height 2
+Voting YES on Plutus cost models proposal...
+[0;34m✅ [0mDRep voted YES on Plutus cost models proposal. Tx# : 24252a78e1d13f74ceeb97018ca857f4ef72b092554096ccde6e42c2850395af
+[0;93m💡 [0mTX confirmed at block height 3
+[0;93m💡 [0mPlutus cost models will be enacted at the next epoch boundary.
+[0;93m💡 [0mCatching up to wall-clock time...
+[0;34m✅ [0mYano caught up to wall-clock time
+[0;93m💡 [0mSynced shifted genesis to cluster node dir (systemStart: 2026-12-13T07:53:12Z)
+[0;93m💡 [0mShelley genesis hash (epoch nonce): 58f8d51c7217165ed7c9beb2e989477db0edd45fca57dfd980cd2b98a34451d4
+[0;93m💡 [0mWaiting for Yano to produce a few blocks at wall-clock time...

@@ -128,11 +128,22 @@ export async function syncLocalEntries(
       }
     }
     const byHash = new Map(remote.map((e) => [e.walletHash, e]));
-    // Local entries win same-hash conflicts (they were just pushed up when
-    // they differed) — a stale/poisoned remote copy never overwrites the
-    // owner's registry silently.
+    // Server-authoritative merge for governance fields (members/threshold
+    // come from the Firestore team doc, which the membership-sync route
+    // keeps aligned with chain config); local workflow fields win.
     for (const entry of local) {
-      byHash.set(entry.walletHash, entry);
+      const remoteEntry = byHash.get(entry.walletHash);
+      if (!remoteEntry) {
+        byHash.set(entry.walletHash, entry);
+      } else {
+        byHash.set(entry.walletHash, {
+          ...remoteEntry,
+          approvalPolicy: entry.approvalPolicy ?? remoteEntry.approvalPolicy,
+          allowlistRecipients: entry.allowlistRecipients ?? remoteEntry.allowlistRecipients,
+          status: entry.status ?? remoteEntry.status,
+          createdAt: remoteEntry.createdAt ?? entry.createdAt,
+        });
+      }
     }
     return [...byHash.values()].sort((a, b) => a.createdAt - b.createdAt);
   } catch (e) {
