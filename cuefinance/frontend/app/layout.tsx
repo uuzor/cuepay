@@ -1,14 +1,15 @@
 import { Analytics } from '@vercel/analytics/next'
-import { Inter, Geist_Mono } from 'next/font/google'
+import { Inter, Geist_Mono, Instrument_Serif } from 'next/font/google'
 import type { Metadata, Viewport } from 'next'
 import './globals.css'
 
 const inter = Inter({ subsets: ['latin'], variable: '--font-inter' })
 const geistMono = Geist_Mono({ subsets: ['latin'], variable: '--font-geist-mono' })
+const instrumentSerif = Instrument_Serif({ subsets: ['latin'], weight: '400', variable: '--font-instrument' })
 
 export const metadata: Metadata = {
   title: 'Cuefinance — Team money, on your terms',
-  description: 'Smart team wallets, clear approvals, and effortless payouts — built for teams that move together.',
+  description: 'Sub-wallets for treasury, operations and payroll on Cardano, released only by quorum signatures.',
   generator: 'Cuefinance',
   icons: {
     icon: [
@@ -41,7 +42,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en" className="bg-background">
-      <body className={`${inter.variable} ${geistMono.variable} antialiased`}>
+      <body className={`${inter.variable} ${geistMono.variable} ${instrumentSerif.variable} antialiased`}>
         {children}
         {process.env.NODE_ENV === 'production' && <Analytics />}
       </body>

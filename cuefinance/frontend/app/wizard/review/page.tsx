@@ -1,6 +1,7 @@
 "use client";
 
 import { BrowserWallet } from "@meshsdk/wallet";
+import { Check } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
@@ -188,9 +189,9 @@ export default function WizardStep3() {
       }
     >
       <div className="space-y-5">
-        <div className="rounded-[22px] border border-[#e4e7e2] bg-white p-5">
-          <p className="font-mono text-[11px] tracking-[0.18em] text-[#737871] uppercase">Workspace</p>
-          <p className="mt-1.5 font-serif text-2xl font-medium text-[#163300]">{state.workspaceName || "Untitled workspace"}</p>
+        <div className="rounded-2xl border border-[#e4e7e2] bg-white p-5">
+          <p className="font-mono text-xs text-[#737871]">Workspace</p>
+          <p className="mt-1.5 text-2xl font-medium tracking-tight text-[#163300]">{state.workspaceName || "Untitled workspace"}</p>
           <p className="mt-1 text-sm text-[#737871]">
             {state.threshold}-of-{validMembers.length} quorum ·{" "}
             {state.governance === "native" ? "native script admin" : "plutus authorizers (§P2c)"} · {state.template} wallet
@@ -200,43 +201,43 @@ export default function WizardStep3() {
               const hash = keyHashOfAddress(m.address);
               return (
                 <li key={m.id} className="flex items-center gap-3 py-2.5">
-                  <span className="flex h-9 w-9 items-center justify-center rounded-full bg-[#163300] text-xs font-semibold text-white">
+                  <span className="flex h-9 w-9 items-center justify-center rounded-full bg-[#163300] text-xs font-medium text-white">
                     {(m.label || "?").slice(0, 1).toUpperCase()}
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-sm font-medium text-[#163300]">{m.label || "Unnamed member"}</span>
-                    <span className="block font-mono text-[11px] text-[#a3a39c]">{hash ? `${hash.slice(0, 12)}…${hash.slice(-6)}` : "no valid address"}</span>
+                    <span className="block font-mono text-xs text-[#737871]">{hash ? `${hash.slice(0, 12)}…${hash.slice(-6)}` : "no valid address"}</span>
                   </span>
-                  <span className="rounded-full bg-[#f4f6f1] px-2.5 py-1 text-[11px] font-medium text-[#163300]">{m.role}</span>
+                  <span className="font-mono text-xs text-[#737871]">{m.role}</span>
                 </li>
               );
             })}
           </ul>
-          <p className="mt-3 font-mono text-[11px] break-all text-[#a3a39c]">
+          <p className="mt-3 font-mono text-xs break-all text-[#737871]">
             chain endpoint: {INDEXER_URL}
           </p>
         </div>
 
-        <div className="rounded-[22px] border border-[#e4e7e2] bg-white p-5">
-          <p className="mb-3 font-mono text-[11px] tracking-[0.18em] text-[#737871] uppercase">On-chain steps · in order</p>
+        <div className="rounded-2xl border border-[#e4e7e2] bg-white p-5">
+          <p className="mb-3 font-mono text-xs text-[#737871]">On-chain steps · in order</p>
           <ol className="space-y-3">
             {steps.map((s, i) => {
               const doneHash = state.stepTxHashes[s.id];
               const isActive = i === activeIndex;
               return (
-                <li key={s.id} className={`rounded-[16px] border p-4 ${isActive ? "border-[#163300] bg-[#f4f6f1]" : "border-[#ececea] bg-white"}`}>
+                <li key={s.id} className={`rounded-xl border p-4 ${isActive ? "border-[#163300] bg-[#f4f6f1]" : "border-[#ececea] bg-white"}`}>
                   <div className="flex items-center gap-3">
-                    <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full font-mono text-xs font-medium ${doneHash ? "bg-[#9fe870] text-[#163300]" : "bg-[#f4f6f1] text-[#163300]"}`}>
-                      {doneHash ? "✓" : i + 1}
+                    <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full font-mono text-xs font-medium ${doneHash ? "bg-[#9fe870] text-[#163300]" : isActive ? "bg-white text-[#163300] ring-1 ring-[#163300]" : "bg-[#f4f6f1] text-[#737871]"}`}>
+                      {doneHash ? <Check size={14} strokeWidth={1.5} /> : i + 1}
                     </span>
                     <span className="flex-1">
                       <span className="block text-sm font-medium text-[#163300]">{s.title}</span>
                       <span className="block text-xs text-[#737871]">{s.desc}</span>
                     </span>
                     {doneHash ? (
-                      <span className="font-mono text-[11px] text-[#16a34a]">{doneHash.slice(0, 10)}…</span>
+                      <span className="font-mono text-xs text-[#16a34a]">{doneHash.slice(0, 10)}…</span>
                     ) : (
-                      <span className={`rounded-full px-2.5 py-1 text-[11px] font-medium ${isActive ? "bg-white text-[#163300] ring-1 ring-[#163300]" : "bg-[#f4f6f1] text-[#737871]"}`}>
+                      <span className={`font-mono text-xs ${isActive ? "font-medium text-[#163300]" : "text-[#737871]"}`}>
                         {isActive ? "Active" : "Pending"}
                       </span>
                     )}
@@ -246,7 +247,7 @@ export default function WizardStep3() {
                     <div className="mt-4 space-y-3 border-t border-[#e4e7e2] pt-4">
                       {!payer ? (
                         <div>
-                          <p className="mb-2 text-xs font-medium tracking-wide text-[#737871] uppercase">Payer (provides seed + fees)</p>
+                          <p className="mb-2 text-xs font-medium text-[#737871]">Payer (provides seed + fees)</p>
                           {installed.length === 0 ? (
                             <p className="text-sm text-[#737871]">No wallet detected — install Nami, Eternl or Lace, then refresh.</p>
                           ) : (
@@ -256,22 +257,22 @@ export default function WizardStep3() {
                                   key={w.id}
                                   type="button"
                                   onClick={() => void connectPayer(w.id)}
-                                  className="flex items-center gap-2 rounded-full border border-[#e4e7e2] bg-white px-3 py-1.5 text-sm font-medium text-[#163300] hover:bg-[#f4f6f1]"
+                                  className="flex items-center gap-2 rounded-lg border border-[#e4e7e2] bg-white px-3 py-1.5 text-sm font-medium text-[#163300] transition-colors hover:bg-[#f4f6f1] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#163300]"
                                 >
                                   {/* eslint-disable-next-line @next/next/no-img-element */}
-                                  <img src={w.icon} alt="" className="h-5 w-5 rounded-full" />
+                                  <img src={w.icon} alt="" className="h-5 w-5 rounded-md" />
                                   {w.name}
                                 </button>
                               ))}
                             </div>
                           )}
                           {payerKeyHash && !validMembers.some((m) => keyHashOfAddress(m.address) === payerKeyHash) && (
-                            <p className="mt-2 text-xs text-[#e5484d]">Payer is not a workspace member — pick a member wallet.</p>
+                            <p className="mt-2 text-xs text-[#dc2626]">Payer is not a workspace member — pick a member wallet.</p>
                           )}
                         </div>
                       ) : (
                         <>
-                          <p className="font-mono text-[11px] break-all text-[#737871]">
+                          <p className="font-mono text-xs break-all text-[#737871]">
                             payer key {payerKeyHash?.slice(0, 16)}…
                           </p>
                           {!pending ? (
@@ -279,7 +280,7 @@ export default function WizardStep3() {
                               type="button"
                               disabled={busy || !provider || !network}
                               onClick={() => void build()}
-                              className="rounded-full bg-[#163300] px-5 py-2.5 text-sm font-medium text-white disabled:opacity-40"
+                              className="rounded-lg bg-[#163300] px-5 py-2.5 text-sm font-medium text-white transition-colors hover:bg-[#1e4400] disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#163300]"
                             >
                               {busy ? "Building…" : `Build “${s.title}” transaction`}
                             </button>
@@ -289,15 +290,15 @@ export default function WizardStep3() {
                                 {validMembers.map((m) => {
                                   const signed = pending.signedBy.includes(m.id);
                                   return (
-                                    <li key={m.id} className="flex items-center gap-3 rounded-[12px] bg-white px-3 py-2 ring-1 ring-[#e4e7e2]">
+                                    <li key={m.id} className="flex items-center gap-3 rounded-lg bg-white px-3 py-2 ring-1 ring-[#e4e7e2]">
                                       <span className={`flex h-6 w-6 items-center justify-center rounded-full text-xs ${signed ? "bg-[#9fe870] text-[#163300]" : "bg-[#f4f6f1] text-[#737871]"}`}>
-                                        {signed ? "✓" : (m.label || "?").slice(0, 1).toUpperCase()}
+                                        {signed ? <Check size={12} strokeWidth={1.5} /> : (m.label || "?").slice(0, 1).toUpperCase()}
                                       </span>
                                       <span className="flex-1 text-sm text-[#163300]">{m.label}</span>
                                       {!signed && (
                                         <select
                                           aria-label={`Wallet for ${m.label}`}
-                                          className="rounded-full border border-[#e4e7e2] px-2 py-1 text-xs"
+                                          className="rounded-lg border border-[#e4e7e2] bg-white px-2 py-1 text-xs text-[#163300]"
                                           defaultValue=""
                                           onChange={(e) => {
                                             if (e.target.value) void signAsMember(m.id, e.target.value);
@@ -322,7 +323,7 @@ export default function WizardStep3() {
                                 type="button"
                                 disabled={busy || signedCount < required}
                                 onClick={() => void submitStep()}
-                                className="w-full rounded-full bg-[#163300] py-3 text-sm font-semibold text-white disabled:opacity-40"
+                                className="w-full rounded-lg bg-[#163300] py-3 text-sm font-medium text-white transition-colors hover:bg-[#1e4400] disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#163300]"
                               >
                                 {busy ? "Submitting…" : `Assemble & submit (${required} signatures)`}
                               </button>
@@ -337,10 +338,10 @@ export default function WizardStep3() {
             })}
           </ol>
           {error && (
-            <p className="mt-4 rounded-[12px] bg-red-50 px-4 py-3 text-sm text-[#e5484d]">{error}</p>
+            <p className="mt-4 rounded-lg bg-red-50 px-4 py-3 text-sm text-[#dc2626]">{error}</p>
           )}
           {allDone && (
-            <p className="mt-4 rounded-[12px] bg-[#f4f6f1] px-4 py-3 text-sm text-[#163300]">
+            <p className="mt-4 rounded-lg bg-[#f4f6f1] px-4 py-3 text-sm text-[#163300]">
               All chain steps confirmed. Continue to funding.
             </p>
           )}

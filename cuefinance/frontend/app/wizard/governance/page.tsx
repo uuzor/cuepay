@@ -1,6 +1,7 @@
 "use client";
 
 import { resolveNativeScriptHash, type NativeScript } from "@meshsdk/core";
+import { Check } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useMemo } from "react";
 
@@ -82,7 +83,7 @@ function OptionCard({
       type="button"
       onClick={onSelect}
       aria-pressed={selected}
-      className={`w-full rounded-[20px] border p-4 text-left transition ${
+      className={`w-full rounded-2xl border p-4 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#163300] ${
         selected
           ? "border-[#163300] bg-[#f4f6f1] ring-1 ring-[#163300]"
           : "border-[#e4e7e2] bg-white hover:border-[#c9cdc6]"
@@ -96,7 +97,7 @@ function OptionCard({
             selected ? "border-[#163300] bg-[#163300] text-white" : "border-[#c9cdc6] text-transparent"
           }`}
         >
-          ✓
+          <Check size={12} strokeWidth={1.5} />
         </span>
       </span>
       <span className="mt-1 block text-sm leading-relaxed text-[#737871]">{desc}</span>
@@ -139,7 +140,7 @@ export default function WizardStep2() {
     >
       <div className="space-y-7">
         <section>
-          <h2 className="mb-3 font-mono text-[11px] font-medium tracking-[0.18em] text-[#737871] uppercase">
+          <h2 className="mb-3 font-mono text-xs text-[#737871]">
             Governance
           </h2>
           <div className="space-y-3">
@@ -162,7 +163,7 @@ export default function WizardStep2() {
         </section>
 
         <section>
-          <h2 className="mb-3 font-mono text-[11px] font-medium tracking-[0.18em] text-[#737871] uppercase">
+          <h2 className="mb-3 font-mono text-xs text-[#737871]">
             Wallet template
           </h2>
           <div className="grid grid-cols-2 gap-3">
@@ -174,9 +175,9 @@ export default function WizardStep2() {
                 desc={t.desc}
                 onSelect={() => setState({ template: t.value })}
               >
-                <span className="mt-3 flex flex-wrap gap-1.5">
+                <span className="mt-3 flex flex-wrap gap-2">
                   {t.spenders.map((s) => (
-                    <span key={s} className="rounded-full bg-white px-2 py-0.5 text-[10px] font-medium text-[#163300] ring-1 ring-[#e4e7e2]">
+                    <span key={s} className="rounded-md bg-white px-2 py-0.5 font-mono text-xs text-[#454745] ring-1 ring-[#e4e7e2]">
                       {s}
                     </span>
                   ))}
@@ -186,13 +187,13 @@ export default function WizardStep2() {
           </div>
         </section>
 
-        <div className="rounded-[18px] bg-[#f4f6f1] p-4">
-          <p className="font-mono text-[11px] tracking-[0.18em] text-[#737871] uppercase">Quorum preview</p>
+        <div className="rounded-2xl bg-[#f4f6f1] p-4">
+          <p className="font-mono text-xs text-[#737871]">Quorum preview</p>
           <p className="mt-2 text-sm text-[#163300]">
-            <span className="font-serif text-xl font-medium tabular-nums">
+            <span className="text-xl font-medium tabular-nums">
               {state.threshold}-of-{validMembers.length}
             </span>{" "}
-            signatures unlock spends and admin actions
+            signatures are required for spends and admin actions
             {state.governance === "native" && nativeHash ? (
               <>
                 {" · "}native script{" "}

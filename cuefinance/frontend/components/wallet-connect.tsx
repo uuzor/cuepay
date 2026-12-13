@@ -2,6 +2,7 @@
 
 import { deserializeAddress } from "@meshsdk/core";
 import { BrowserWallet } from "@meshsdk/wallet";
+import { ChevronRight } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 type WalletInfo = { id: string; name: string; icon: string };
@@ -70,7 +71,7 @@ export function WalletConnect({ large = false }: { large?: boolean }) {
 
   if (connected) {
     return (
-      <div className="inline-flex items-center gap-3 rounded-full bg-[#163300] py-1.5 pr-1.5 pl-4 text-white shadow-sm">
+      <div className="inline-flex items-center gap-3 rounded-lg bg-[#163300] py-1.5 pr-1.5 pl-4 text-white">
         <span className="h-2 w-2 shrink-0 rounded-full bg-[#9fe870]" aria-hidden />
         <div className="leading-tight">
           <p className="text-sm font-medium">
@@ -79,14 +80,14 @@ export function WalletConnect({ large = false }: { large?: boolean }) {
               · {connected.networkId === 1 ? "Mainnet" : "Testnet"}
             </span>
           </p>
-          <p className="font-mono text-[11px] text-white/60" title={connected.address}>
+          <p className="font-mono text-xs text-white/70" title={connected.address}>
             {shortAddress(connected.address)} · key {short(keyHash)}
           </p>
         </div>
         <button
           type="button"
           onClick={() => setConnected(null)}
-          className="rounded-full bg-white/10 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-white/20"
+          className="rounded-md bg-white/10 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-white/20"
         >
           Disconnect
         </button>
@@ -99,15 +100,15 @@ export function WalletConnect({ large = false }: { large?: boolean }) {
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
-        className={`rounded-full bg-[#163300] font-semibold text-white transition hover:bg-[#1e4400] ${
+        className={`rounded-lg bg-[#163300] font-medium text-white transition-colors hover:bg-[#1e4400] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#163300] ${
           large ? "px-7 py-3.5 text-base" : "px-5 py-2.5 text-sm"
         }`}
       >
         Connect wallet
       </button>
       {open && (
-        <div className="absolute right-0 z-50 mt-2 w-80 rounded-[22px] border border-[#e4e7e2] bg-white p-2 shadow-xl">
-          <p className="px-3 pt-2 pb-1 text-xs font-medium tracking-wide text-[#737871] uppercase">
+        <div className="absolute right-0 z-50 mt-2 w-80 rounded-2xl border border-[#e4e7e2] bg-white p-2 shadow-lg">
+          <p className="px-3 pt-2 pb-1 text-xs font-medium text-[#737871]">
             Choose a wallet
           </p>
           {wallets.length === 0 ? (
@@ -121,23 +122,23 @@ export function WalletConnect({ large = false }: { large?: boolean }) {
                 key={w.id}
                 type="button"
                 disabled={connectingId !== null}
-                className="flex w-full items-center gap-3 rounded-[14px] px-3 py-2.5 text-left transition hover:bg-[#f4f6f1] disabled:opacity-60"
+                className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left transition-colors hover:bg-[#f4f6f1] disabled:opacity-60"
                 onClick={() => void onConnect(w)}
               >
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={w.icon} alt="" className="h-9 w-9 rounded-[10px]" />
+                <img src={w.icon} alt="" className="h-9 w-9 rounded-lg" />
                 <span className="flex-1">
                   <span className="block text-sm font-medium text-[#163300]">{w.name}</span>
                   <span className="block text-xs text-[#a3a39c]">
                     {connectingId === w.id ? "Connecting…" : "CIP-30 wallet"}
                   </span>
                 </span>
-                <span aria-hidden className="text-[#a3a39c]">›</span>
+                <ChevronRight size={16} strokeWidth={1.5} className="shrink-0 text-[#737871]" aria-hidden />
               </button>
             ))
           )}
           {error && <p className="px-3 pt-2 pb-1 text-xs text-[#e5484d]">{error}</p>}
-          <p className="px-3 pt-2 pb-2 text-[11px] text-[#a3a39c]">
+          <p className="px-3 pt-2 pb-2 text-xs text-[#737871]">
             Your wallet signs; cuefinance never holds keys.
           </p>
         </div>

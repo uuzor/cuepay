@@ -1,6 +1,7 @@
 "use client";
 
 import { TxBuilder, type UTxO } from "@meshsdk/core";
+import { Check } from "lucide-react";
 import { BrowserWallet } from "@meshsdk/wallet";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -129,13 +130,13 @@ export default function WizardStep4() {
                 reset();
                 router.push("/wizard");
               }}
-              className="rounded-full border border-[#e4e7e2] px-5 py-2.5 text-sm font-medium text-[#163300] transition hover:bg-[#f4f6f1]"
+              className="rounded-lg border border-[#e4e7e2] px-5 py-2.5 text-sm font-medium text-[#163300] transition-colors hover:bg-[#f4f6f1] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#163300]"
             >
               Create another
             </button>
             <Link
               href="/app"
-              className="rounded-full bg-[#163300] px-6 py-2.5 text-sm font-medium text-white transition hover:bg-[#1e4400]"
+              className="rounded-lg bg-[#163300] px-6 py-2.5 text-sm font-medium text-white transition-colors hover:bg-[#1e4400] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#163300]"
             >
               Open workspace
             </Link>
@@ -153,11 +154,11 @@ export default function WizardStep4() {
       {done ? (
         <div className="space-y-5">
           <div className="flex justify-center">
-            <span className="flex h-16 w-16 items-center justify-center rounded-full bg-[#9fe870] font-serif text-3xl text-[#163300]">
-              ✓
+            <span className="flex h-16 w-16 items-center justify-center rounded-full bg-[#9fe870] text-[#163300]">
+              <Check size={32} strokeWidth={1.5} />
             </span>
           </div>
-          <div className="rounded-[22px] border border-[#e4e7e2] bg-white p-5">
+          <div className="rounded-2xl border border-[#e4e7e2] bg-white p-5">
             <ul className="divide-y divide-[#ececea] text-sm">
               {[
                 ["Workspace", state.workspaceName || "Untitled workspace"],
@@ -176,21 +177,21 @@ export default function WizardStep4() {
         </div>
       ) : (
         <div className="space-y-4">
-          <div className="rounded-[18px] bg-[#f4f6f1] p-4">
-            <p className="font-mono text-[11px] tracking-[0.18em] text-[#737871] uppercase">Wallet address</p>
+          <div className="rounded-2xl bg-[#f4f6f1] p-4">
+            <p className="font-mono text-xs text-[#737871]">Wallet address</p>
             <p className="mt-1.5 font-mono text-xs break-all text-[#163300]">
               {walletAddress ?? "Derived after Step 3 completes"}
             </p>
           </div>
           <div>
-            <label htmlFor="payer-wallet" className="mb-1.5 block text-xs font-medium tracking-wide text-[#737871] uppercase">
+            <label htmlFor="payer-wallet" className="mb-1.5 block text-xs font-medium text-[#737871]">
               Payer wallet (anyone may deposit)
             </label>
             <select
               id="payer-wallet"
               value={payerId}
               onChange={(e) => setPayerId(e.target.value)}
-              className="w-full rounded-[12px] border border-[#e4e7e2] bg-white px-3.5 py-2.5 text-sm text-[#163300] outline-none focus:border-[#163300]"
+              className="w-full rounded-lg border border-[#e4e7e2] bg-white px-3 py-2.5 text-sm text-[#163300] transition-colors focus:border-[#163300]"
             >
               <option value="" disabled>Select wallet…</option>
               {installed.map((w) => (
@@ -202,7 +203,7 @@ export default function WizardStep4() {
             )}
           </div>
           <div>
-            <label htmlFor="fund-amount" className="mb-1.5 block text-xs font-medium tracking-wide text-[#737871] uppercase">
+            <label htmlFor="fund-amount" className="mb-1.5 block text-xs font-medium text-[#737871]">
               Amount (ADA)
             </label>
             <input
@@ -210,16 +211,16 @@ export default function WizardStep4() {
               inputMode="decimal"
               value={amount}
               onChange={(e) => setAmount(e.target.value)}
-              className="w-full rounded-[12px] border border-[#e4e7e2] bg-white px-3.5 py-2.5 text-sm text-[#163300] outline-none focus:border-[#163300]"
+              className="w-full rounded-lg border border-[#e4e7e2] bg-white px-3 py-2.5 text-sm text-[#163300] transition-colors focus:border-[#163300]"
             />
           </div>
           {error && (
-            <p className="rounded-[12px] bg-red-50 px-4 py-3 text-sm text-[#e5484d]">{error}</p>
+            <p className="rounded-lg bg-red-50 px-4 py-3 text-sm text-[#dc2626]">{error}</p>
           )}
           <button
             type="button"
             onClick={() => setSkipped(true)}
-            className="text-sm text-[#737871] underline underline-offset-4 hover:text-[#163300]"
+            className="text-sm text-[#737871] underline underline-offset-4 transition-colors hover:text-[#163300] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#163300]"
           >
             Skip funding for now
           </button>

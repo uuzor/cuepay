@@ -1,11 +1,22 @@
+import { Check } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
 
 const stepLabels = ["Members", "Governance", "Review & sign", "Fund"] as const;
 
+const stepStatements = [
+  "Who can move money? Start with people.",
+  "Set the guardrails before the signature.",
+  "Verify the quorum, then sign — in order.",
+  "Fund it, and the workspace is live.",
+] as const;
+
+const focusRing =
+  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#163300]";
+
 /**
- * Focused wizard layout: artwork panel (left, large screens) + centered
- * form column (right). One page per flow step; step indicator on the image.
+ * Focused wizard layout: step ledger (left, large screens) + centered
+ * form column (right). One page per flow step.
  */
 export function WizardShell({
   step,
@@ -22,57 +33,52 @@ export function WizardShell({
 }) {
   return (
     <div className="grid min-h-screen lg:grid-cols-2">
-      {/* artwork side — CSS-composed panel in the mockup tokens */}
-      <aside className="relative hidden overflow-hidden bg-[#163300] lg:block">
-        <div
-          aria-hidden
-          className="absolute inset-0 opacity-[0.16]"
-          style={{
-            backgroundImage:
-              "radial-gradient(circle, #9fe870 1.5px, transparent 1.5px)",
-            backgroundSize: "26px 26px",
-          }}
-        />
-        <div aria-hidden className="absolute -top-32 -right-32 h-96 w-96 rounded-full bg-[#9fe870]/20 blur-3xl" />
-        <div aria-hidden className="absolute top-24 left-14 w-64 rotate-[-4deg] rounded-[24px] bg-white/10 p-5 ring-1 ring-white/20 backdrop-blur">
-          <p className="font-mono text-[10px] tracking-[0.2em] text-white/60 uppercase">Treasury</p>
-          <p className="mt-2 font-serif text-3xl text-white tabular-nums">12,480 <span className="text-base text-white/60">ADA</span></p>
-          <div className="mt-4 flex gap-1.5">
-            {["2-of-3", "quorum"].map((t) => (
-              <span key={t} className="rounded-full bg-white/10 px-2 py-0.5 font-mono text-[10px] text-white/80">{t}</span>
-            ))}
-          </div>
-        </div>
-        <div aria-hidden className="absolute top-64 left-28 w-64 rotate-[3deg] rounded-[24px] bg-[#9fe870] p-5 shadow-2xl">
-          <p className="font-mono text-[10px] tracking-[0.2em] text-[#163300]/70 uppercase">Payroll · next batch</p>
-          <p className="mt-2 font-serif text-3xl font-medium text-[#163300] tabular-nums">5 × 5 ADA</p>
-          <p className="mt-3 text-xs text-[#163300]/70">Settles exactly once</p>
-        </div>
-        <div aria-hidden className="absolute top-[26rem] left-10 w-56 rotate-[-2deg] rounded-[24px] bg-white p-5 shadow-2xl">
-          <p className="font-mono text-[10px] tracking-[0.2em] text-[#737871] uppercase">Invoice INV-2026-001</p>
-          <p className="mt-2 text-sm font-medium text-[#163300]">25 ADA · escrow locked</p>
-          <p className="mt-1 text-xs text-[#737871]">Claim before expiry</p>
-        </div>
-        <div className="absolute right-8 bottom-8 left-8 text-white">
-          <p className="font-mono text-[11px] tracking-[0.22em] text-white/70 uppercase">
-            Step {step} of 4 · {stepLabels[step - 1]}
-          </p>
-          <p className="mt-3 max-w-sm font-serif text-3xl leading-snug font-medium">
-            {step === 1 && "Who can move money? Start with people."}
-            {step === 2 && "Set the guardrails before the signature."}
-            {step === 3 && "Verify the quorum, then sign — in order."}
-            {step === 4 && "Fund it, and the workspace is live."}
-          </p>
-          <div className="mt-6 flex gap-2">
-            {stepLabels.map((label, i) => (
-              <span
-                key={label}
-                className={`h-1.5 rounded-full transition-all ${
-                  i + 1 === step ? "w-8 bg-[#9fe870]" : i + 1 < step ? "w-4 bg-white/80" : "w-4 bg-white/30"
-                }`}
-                aria-hidden
-              />
-            ))}
+      {/* step ledger side — quiet forest panel, progress as a readable list */}
+      <aside className="hidden bg-[#163300] lg:sticky lg:top-0 lg:block lg:h-screen">
+        <div className="flex h-full flex-col justify-between p-10">
+          <ol
+            aria-label="Wizard progress"
+            className="divide-y divide-white/10 rounded-2xl bg-white/5 ring-1 ring-white/10"
+          >
+            {stepLabels.map((label, i) => {
+              const n = i + 1;
+              const done = n < step;
+              const current = n === step;
+              return (
+                <li
+                  key={label}
+                  aria-current={current ? "step" : undefined}
+                  className="flex items-center gap-3 px-5 py-4"
+                >
+                  <span
+                    className={`flex h-6 w-6 shrink-0 items-center justify-center font-mono text-xs tabular-nums ${
+                      done ? "text-[#9fe870]" : current ? "text-white" : "text-white/40"
+                    }`}
+                  >
+                    {done ? <Check size={16} strokeWidth={1.5} /> : n}
+                  </span>
+                  <span
+                    className={`text-sm ${
+                      current
+                        ? "font-medium text-white"
+                        : done
+                          ? "text-white/70"
+                          : "text-white/40"
+                    }`}
+                  >
+                    {label}
+                  </span>
+                </li>
+              );
+            })}
+          </ol>
+          <div className="text-white">
+            <p className="font-mono text-xs text-white/70">
+              Step {step} of 4 · {stepLabels[step - 1]}
+            </p>
+            <p className="mt-3 max-w-sm text-3xl leading-snug font-medium">
+              {stepStatements[step - 1]}
+            </p>
           </div>
         </div>
       </aside>
@@ -81,14 +87,17 @@ export function WizardShell({
       <main className="flex items-center justify-center bg-white px-6 py-12">
         <div className="w-full max-w-md">
           <div className="mb-8 flex items-center justify-between">
-            <Link href="/" className="font-serif text-lg font-semibold tracking-tight text-[#163300]">
+            <Link
+              href="/"
+              className={`text-lg font-medium tracking-tight text-[#163300] ${focusRing}`}
+            >
               cuefinance
             </Link>
-            <span className="font-mono text-[11px] tracking-[0.18em] text-[#737871] uppercase">
+            <span className="font-mono text-xs text-[#737871]">
               Step {step} / 4 · {stepLabels[step - 1]}
             </span>
           </div>
-          <h1 className="font-serif text-3xl font-medium tracking-tight text-[#163300]">{title}</h1>
+          <h1 className="text-3xl font-medium tracking-tight text-[#163300]">{title}</h1>
           <p className="mt-2 text-sm leading-relaxed text-[#737871]">{subtitle}</p>
           <div className="mt-8">{children}</div>
           {footer && <div className="mt-8">{footer}</div>}
@@ -114,7 +123,7 @@ export function WizardNav({
       {backHref ? (
         <Link
           href={backHref}
-          className="rounded-full border border-[#e4e7e2] px-5 py-2.5 text-sm font-medium text-[#163300] transition hover:bg-[#f4f6f1]"
+          className={`rounded-lg border border-[#e4e7e2] px-5 py-2.5 text-sm font-medium text-[#163300] transition-colors hover:bg-[#f4f6f1] ${focusRing}`}
         >
           Back
         </Link>
@@ -125,7 +134,7 @@ export function WizardNav({
         type="button"
         disabled={continueDisabled}
         onClick={onContinue}
-        className="rounded-full bg-[#163300] px-6 py-2.5 text-sm font-medium text-white transition hover:bg-[#1e4400] disabled:cursor-not-allowed disabled:opacity-40"
+        className={`rounded-lg bg-[#163300] px-6 py-2.5 text-sm font-medium text-white transition-colors hover:bg-[#1e4400] disabled:cursor-not-allowed disabled:opacity-40 ${focusRing}`}
       >
         {continueLabel}
       </button>
