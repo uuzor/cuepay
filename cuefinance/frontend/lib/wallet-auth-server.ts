@@ -16,7 +16,7 @@ import path from "node:path";
 import { deserializeAddress } from "@meshsdk/core";
 import { cert, getApps, initializeApp, type App } from "firebase-admin/app";
 import { getAuth } from "firebase-admin/auth";
-import { getFirestore, type Firestore } from "firebase-admin/firestore";
+import { getFirestore, Timestamp, type Firestore } from "firebase-admin/firestore";
 
 import { verifyCip30DataSignature } from "./wallet-auth-cose";
 
@@ -35,15 +35,30 @@ let adminDbSingleton: Firestore | undefined;
 
 function loadServiceAccount(): Record<string, string> {
   const raw = process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
-  if (raw) return JSON.parse(raw) as Record<string, string>;
-  const rel = process.env.FIREBASE_SERVICE_ACCOUNT_PATH ?? "./firebase-service-account.json";
-  const abs = path.isAbsolute(rel) ? rel : path.join(process.cwd(), rel);
-  return JSON.parse(readFileSync(abs, "utf8")) as Record<string, string>;
+  const parsed = raw
+    ? (JSON.parse(raw) as Record<string, string>)
+    : (() => {
+        const rel =
+          process.env.FIREBASE_SERVICE_ACCOUNT_PATH ?? "./firebase-service-account.json";
+        const abs = path.isAbsolute(rel) ? rel : path.join(process.cwd(), rel);
+        return JSON.parse(readFileSync(abs, "utf8")) as Record<string, string>;
+      })();
+  const expectedProject = process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID;
+  if (expectedProject && parsed.project_id && parsed.project_id !== expectedProject) {
+    throw new Error(
+      `service account project_id ${parsed.project_id} does not match NEXT_PUBLIC_FIREBASE_PROJECT_ID ${expectedProject}`,
+    );
+  }
+  return parsed;
 }
+
+const ADMIN_APP_NAME = "wallet-auth-admin";
 
 function adminApp(): App {
   if (!adminAppSingleton) {
-    adminAppSingleton = getApps()[0] ?? initializeApp({ credential: cert(loadServiceAccount()) });
+    adminAppSingleton =
+      getApps().find((a) => a.name === ADMIN_APP_NAME) ??
+      initializeApp({ credential: cert(loadServiceAccount()) }, ADMIN_APP_NAME);
   }
   return adminAppSingleton;
 }
@@ -92,7 +107,15 @@ export async function createWalletChallenge(address: string): Promise<{
   await adminDb()
     .collection("walletChallenges")
     .doc(nonce)
-    .set({ address, pubKeyHash, message, expiresAt, used: false, createdAt: Date.now() });
+    .set({
+      address,
+      pubKeyHash,
+      message,
+      expiresAt,
+      expiresAtTs: Timestamp.fromMillis(expiresAt), // for Firestore TTL policies
+      used: false,
+      createdAt: Date.now(),
+    });
   return { nonce, message, expiresAt, pubKeyHash };
 }
 
@@ -128,7 +151,20 @@ export async function verifyWalletChallengeAndMint(input: {
     throw new WalletAuthError(e instanceof Error ? e.message : "signature verification failed");
   }
 
-  await ref.update({ used: true, usedAt: Date.now() });
+  // Atomic burn: claim the challenge in a transaction so two concurrent
+  // requests with the same signature cannot both mint (the loser re-reads
+  // used=true inside the transaction and is rejected before minting).
+  await adminDb().runTransaction(async (tx) => {
+    const fresh = await tx.get(ref);
+    if (!fresh.exists) throw new WalletAuthError("unknown challenge");
+    const cur = fresh.data() as WalletChallenge;
+    if (cur.used) throw new WalletAuthError("challenge already used");
+    if (Date.now() > cur.expiresAt) throw new WalletAuthError("challenge expired");
+    if (cur.address !== input.address) {
+      throw new WalletAuthError("challenge was issued for a different address");
+    }
+    tx.update(ref, { used: true, usedAt: Date.now() });
+  });
   const token = await mintWalletSessionToken(challenge.pubKeyHash);
   return { token, keyHash: challenge.pubKeyHash };
 }

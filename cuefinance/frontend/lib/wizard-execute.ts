@@ -100,6 +100,7 @@ export interface WizardDeployments {
   plutusSettingsDeployment?: PlutusSettingsDeployment;
   plutusWalletDeployment?: PlutusWalletDeployment;
   plutusWalletTokenName?: string;
+  plutusCloseThreshold?: number;
   settingsPolicyId?: string;
   walletAddress?: string;
 }
@@ -228,10 +229,16 @@ export async function buildStepTx(
   }
 
   // ── plutus governance ──
-  const closeThreshold = Math.max(state.threshold + 1, 3);
+  // Close quorum must be reachable: cap at member count (a stricter-than-
+  // unanimous close is impossible by construction) and PIN the value at
+  // first use so later threshold edits can't desync registered scripts
+  // from deployment records.
+  const closeThreshold =
+    existing.plutusCloseThreshold ??
+    Math.min(Math.max(state.threshold + 1, 3), Math.max(1, hashes.length));
   if (stepId === "register-settings-admin") {
     const built = await builder.build(registerSettingsAdminParts(settingsAdminScript(closeThreshold)), { payer: payerWallet });
-    return { unsignedTx: built.tx, deployments: existing };
+    return { unsignedTx: built.tx, deployments: { ...existing, plutusCloseThreshold: closeThreshold } };
   }
   if (stepId === "launch-settings") {
     const seed = await payerSeedUtxo(payer);

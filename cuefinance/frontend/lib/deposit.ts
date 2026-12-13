@@ -35,12 +35,21 @@ export async function depositToWallet(input: {
   if (!walletUtxo) {
     throw new Error("Wallet UTxO not found on chain — mint may not be confirmed yet.");
   }
-  const datum = decodeWalletDatum(walletUtxo) ?? { spenders: [], depositors: [] };
+  // Fail closed: never substitute an empty datum for an undecodable one
+  // (that would discard spender/depositor state).
+  if (!walletUtxo.output.plutusData) {
+    throw new Error("wallet UTxO has no inline datum — refusing to deposit against an assumed datum");
+  }
+  const datum = decodeWalletDatum(walletUtxo);
+  if (!datum) throw new Error("wallet datum could not be decoded — refusing to deposit");
+  if (datum.depositors.length > 0) {
+    throw new Error("wallet datum declares depositor scripts, which browser deposit does not invoke yet");
+  }
   const deposit = [{ unit: "lovelace", quantity: lovelace.toString() }];
   const parts = entry.governance === "native" && entry.walletDeployment
     ? depositTeamWalletParts({
         deployment: entry.walletDeployment,
-        walletUtxo,
+        walletUtxo: normalizeWalletUtxo(walletUtxo),
         datum,
         deposit,
       })

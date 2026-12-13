@@ -18,7 +18,7 @@ import {
 } from "firebase/firestore";
 
 import { clientDb, firebaseConfigured } from "./firebase";
-import type { RegistryEntry } from "./deployments-store";
+import { isValidRegistryEntry, type RegistryEntry } from "./deployments-store";
 import { currentWalletKeyHash } from "./wallet-auth";
 
 const TEAMS = "teams";
@@ -66,8 +66,13 @@ export async function listMyTeams(keyHash: string): Promise<RegistryEntry[]> {
   for (const d of snap.docs) {
     const data = d.data() as Record<string, unknown>;
     const { memberKeyHashes: _m, schemaVersion: _s, updatedAt: _u, ...rest } = data;
-    if (typeof rest.walletHash === "string" && typeof rest.walletAddress === "string") {
-      entries.push(rest as unknown as RegistryEntry);
+    // Strict boundary validation (HIGH-1): doc id must equal walletHash and
+    // the full entry shape must validate before it can be persisted locally
+    // or feed tx construction downstream.
+    if (d.id === rest.walletHash && isValidRegistryEntry(rest)) {
+      entries.push(rest);
+    } else {
+      console.warn(`[teams-store] dropping invalid remote team doc ${d.id}`);
     }
   }
   return entries;
@@ -86,9 +91,14 @@ export async function syncLocalEntries(
     const keyHash = await currentWalletKeyHash();
     if (!keyHash) return null;
     const remote = await listMyTeams(keyHash);
-    const remoteHashes = new Set(remote.map((e) => e.walletHash));
+    const remoteByHash = new Map(remote.map((e) => [e.walletHash, e]));
+    const stripSync = (e: RegistryEntry): string =>
+      JSON.stringify(JSON.parse(JSON.stringify(e)) as Record<string, unknown>);
     for (const entry of local) {
-      if (!remoteHashes.has(entry.walletHash)) {
+      const remoteEntry = remoteByHash.get(entry.walletHash);
+      // Push local-only teams up, and re-push local corrections when the
+      // remote copy differs (remote-wins previously stranded corrections).
+      if (!remoteEntry || stripSync(remoteEntry) !== stripSync(entry)) {
         await syncTeamToFirestore(entry);
       }
     }

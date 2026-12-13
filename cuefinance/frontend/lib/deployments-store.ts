@@ -1,8 +1,12 @@
 import {
+  assertConfigMirrorsAdmin,
   plutusSettingsRefFor,
   plutusWalletAddress,
   teamSettingsRefFor,
   teamWalletAddress,
+  teamWalletConfig,
+  walletAdminOf,
+  type ApprovalPolicy,
   type PlutusSettingsDeployment,
   type PlutusWalletDeployment,
   type TeamSettingsDeployment,
@@ -38,6 +42,46 @@ export interface RegistryEntry {
   settingsDeployment?: TeamSettingsDeployment;
   plutusSettingsDeployment?: PlutusSettingsDeployment;
   createdAt: number;
+  /** Off-chain approval routing policy (workflow; on-chain quorum/tiers still govern execution). */
+  approvalPolicy?: ApprovalPolicy;
+  status?: "active" | "migrated" | "closed";
+  migratedTo?: string;
+  /** Whether template spending policies were actually applied at mint (false for plutus today). */
+  templatePoliciesApplied?: boolean;
+}
+
+const HASH56 = /^[0-9a-f]{56}$/i;
+
+/**
+ * Runtime shape check for registry entries at trust boundaries
+ * (localStorage + Firestore). Rejecting malformed/poisoned entries here
+ * keeps unvalidated remote data out of renders and tx construction.
+ * Chain-derivation checks (addresses re-derived from deployments) happen
+ * in recordFromWizard / onchain reads.
+ */
+export function isValidRegistryEntry(x: unknown): x is RegistryEntry {
+  if (typeof x !== "object" || x === null) return false;
+  const e = x as Record<string, unknown>;
+  if (typeof e.walletHash !== "string" || !HASH56.test(e.walletHash)) return false;
+  if (typeof e.walletAddress !== "string" || !e.walletAddress.startsWith("addr")) return false;
+  if (typeof e.walletTokenName !== "string" || !/^[0-9a-f]*$/i.test(e.walletTokenName)) return false;
+  if (typeof e.settingsPolicyId !== "string" || !HASH56.test(e.settingsPolicyId)) return false;
+  if (typeof e.settingsAddress !== "string" || !e.settingsAddress.startsWith("addr")) return false;
+  if (typeof e.workspaceName !== "string" || e.workspaceName.length === 0) return false;
+  if (e.governance !== "native" && e.governance !== "plutus") return false;
+  if (typeof e.threshold !== "number" || !Number.isInteger(e.threshold) || e.threshold < 1) return false;
+  if (typeof e.createdAt !== "number") return false;
+  if (!Array.isArray(e.members) || e.members.length === 0) return false;
+  for (const m of e.members as unknown[]) {
+    if (typeof m !== "object" || m === null) return false;
+    const mm = m as Record<string, unknown>;
+    if (typeof mm.label !== "string" || typeof mm.address !== "string") return false;
+    if (mm.keyHash !== null && (typeof mm.keyHash !== "string" || !HASH56.test(mm.keyHash))) return false;
+    if (typeof mm.role !== "string") return false;
+  }
+  if (e.governance === "native" && (!e.walletDeployment || !e.settingsDeployment)) return false;
+  if (e.governance === "plutus" && (!e.plutusWalletDeployment || !e.plutusSettingsDeployment)) return false;
+  return true;
 }
 
 export function loadEntries(): RegistryEntry[] {
@@ -45,7 +89,7 @@ export function loadEntries(): RegistryEntry[] {
     const raw = localStorage.getItem(KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw) as unknown;
-    return Array.isArray(parsed) ? (parsed as RegistryEntry[]) : [];
+    return Array.isArray(parsed) ? parsed.filter(isValidRegistryEntry) : [];
   } catch {
     return [];
   }
@@ -79,6 +123,26 @@ export function recordFromWizard(
   }));
   if (state.governance === "native" && deployments.walletDeployment && deployments.settingsDeployment) {
     const wd = deployments.walletDeployment;
+    // Cross-check deployments ↔ wizard intent (MEDIUM-8): the settings
+    // config must mirror the wallet admin and match members/threshold,
+    // otherwise the recorded entry does not describe what was deployed.
+    try {
+      assertConfigMirrorsAdmin(
+        teamWalletConfig(deployments.settingsDeployment),
+        walletAdminOf(wd),
+      );
+    } catch {
+      return null;
+    }
+    const cfg = teamWalletConfig(deployments.settingsDeployment);
+    const entryHashes = members
+      .map((m) => m.keyHash)
+      .filter((h): h is string => h !== null)
+      .sort();
+    const cfgHashes = [...cfg.members].sort();
+    if (cfg.threshold !== state.threshold || JSON.stringify(entryHashes) !== JSON.stringify(cfgHashes)) {
+      return null;
+    }
     const { address, walletHash } = teamWalletAddress(wd, 0);
     const sref = teamSettingsRefFor(deployments.settingsDeployment, 0);
     return {
@@ -96,10 +160,12 @@ export function recordFromWizard(
       walletDeployment: wd,
       settingsDeployment: deployments.settingsDeployment,
       createdAt: Date.now(),
+      templatePoliciesApplied: state.template === "payroll",
     };
   }
   if (state.governance === "plutus" && deployments.plutusWalletDeployment && deployments.plutusSettingsDeployment) {
     const wd = deployments.plutusWalletDeployment;
+    if (wd.settingsPolicy !== deployments.plutusSettingsDeployment.settingsPolicy) return null;
     const { address, walletHash } = plutusWalletAddress(wd, 0);
     const sref = plutusSettingsRefFor(deployments.plutusSettingsDeployment, 0);
     return {
@@ -117,6 +183,9 @@ export function recordFromWizard(
       plutusWalletDeployment: wd,
       plutusSettingsDeployment: deployments.plutusSettingsDeployment,
       createdAt: Date.now(),
+      // Plutus mint currently applies no delegated spender policies
+      // (quorum only) — recorded honestly for UI labelling.
+      templatePoliciesApplied: false,
     };
   }
   return null;

@@ -17,6 +17,9 @@ export default function WalletsPage() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [unreachable, setUnreachable] = useState(false);
+  const viewsRef = useRef<Record<string, WalletView>>({});
+  viewsRef.current = views;
   const [depositOpen, setDepositOpen] = useState(false);
   const [lastTx, setLastTx] = useState<string | null>(null);
   const providerRef = useRef<ChainProvider | null>(null);
@@ -24,15 +27,25 @@ export default function WalletsPage() {
 
   const refresh = useCallback(async (list: RegistryEntry[]) => {
     const provider = providerRef.current!;
+    let anyUnreachable = false;
     const results = await Promise.all(
       list.map(async (entry) => {
         try {
           return [entry.walletAddress, await fetchWalletView(provider, entry)] as const;
         } catch {
-          return [entry.walletAddress, buildWalletView(entry, null, null, new Map())] as const;
+          // Provider/indexer failure is NOT "wallet not found": keep the
+          // last-good view when we have one and flag unreachability.
+          anyUnreachable = true;
+          const prev = viewsRef.current[entry.walletAddress];
+          return [
+            entry.walletAddress,
+            prev ?? buildWalletView(entry, null, null, new Map()),
+          ] as const;
         }
       }),
     );
+    setUnreachable(anyUnreachable);
+    if (!anyUnreachable) setError(null);
     setViews(Object.fromEntries(results));
     setLoading(false);
   }, []);
@@ -43,7 +56,7 @@ export default function WalletsPage() {
     if (list.length > 0) setSelectedId((cur) => cur ?? list[0]!.walletAddress);
     setLoading(false);
     void refresh(list).catch(() =>
-      setError(`Could not reach chain at ${INDEXER_URL} — check the devnet is running.`),
+      setError(`Could not reach chain at ${INDEXER_URL} — check the provider endpoint is reachable.`),
     );
     // Signed-in? Pull this wallet's Firestore teams down (and push any
     // local-only teams up), then persist the merged registry locally.
@@ -74,29 +87,38 @@ export default function WalletsPage() {
   );
 
   return (
-    <main className="min-h-screen bg-[#f4f6f1]">
+    <main className="min-h-screen bg-[#f7f7f5]">
+      {(unreachable || error) && (
+        <div className="mx-auto max-w-6xl px-6 pt-4">
+          <p className="rounded-xl border border-[#e8c9c9] bg-[#fdf0f0] px-4 py-2 text-sm text-[#8a2b23]">
+            Chain unreachable — showing last-known wallet state. Balances and
+            quorum below may be stale until the provider endpoint responds.
+            {error ? ` ${error}` : ""}
+          </p>
+        </div>
+      )}
       <div className="mx-auto max-w-6xl px-6 py-10">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
-            <p className="font-mono text-[11px] font-medium tracking-[0.22em] text-[#737871] uppercase">
+            <p className="font-mono text-[11px] font-medium tracking-[0.22em] text-[#59635d] uppercase">
               Workspace · protected by quorum
             </p>
-            <h1 className="mt-2 font-serif text-4xl font-medium tracking-tight text-[#163300]">Wallets</h1>
-            <p className="mt-2 text-sm tabular-nums text-[#737871]">
+            <h1 className="mt-2 font-serif text-4xl font-medium tracking-tight text-[#171528]">Wallets</h1>
+            <p className="mt-2 text-sm tabular-nums text-[#59635d]">
               {entries.length} wallet{entries.length === 1 ? "" : "s"} ·{" "}
               {(totalLovelace / 1_000_000n).toString()} ADA total (live)
             </p>
           </div>
           <Link
             href="/wizard"
-            className="rounded-full bg-[#163300] px-5 py-2.5 text-sm font-medium text-white transition hover:bg-[#1e4400]"
+            className="rounded-full bg-[#171528] px-5 py-2.5 text-sm font-medium text-white transition hover:bg-[#262142]"
           >
             + New wallet
           </Link>
         </div>
 
         {error && (
-          <p className="mt-6 rounded-[14px] bg-red-50 px-4 py-3 text-sm text-[#e5484d]">{error}</p>
+          <p className="mt-6 rounded-[14px] bg-red-50 px-4 py-3 text-sm text-[#dc2626]">{error}</p>
         )}
         {lastTx && (
           <p className="mt-6 rounded-[14px] bg-green-50 px-4 py-3 text-sm text-[#16a34a]">
@@ -111,16 +133,16 @@ export default function WalletsPage() {
             ))}
           </div>
         ) : entries.length === 0 ? (
-          <div className="mx-auto mt-16 max-w-md rounded-[28px] border border-[#e4e7e2] bg-white p-8 text-center shadow-card">
-            <p className="text-xs font-medium tracking-[0.18em] text-[#737871] uppercase">No wallets yet</p>
-            <h2 className="mt-3 font-serif text-3xl font-medium text-[#163300]">Create your first wallet</h2>
-            <p className="mt-2 text-sm leading-relaxed text-[#737871]">
+          <div className="mx-auto mt-16 max-w-md rounded-[28px] border border-[#e7e7e7] bg-white p-8 text-center shadow-card">
+            <p className="text-xs font-medium tracking-[0.18em] text-[#59635d] uppercase">No wallets yet</p>
+            <h2 className="mt-3 font-serif text-3xl font-medium text-[#171528]">Create your first wallet</h2>
+            <p className="mt-2 text-sm leading-relaxed text-[#59635d]">
               The 4-step wizard deploys the settings instance and wallet
               on-chain — deposits are the only way value enters.
             </p>
             <Link
               href="/wizard"
-              className="mt-6 inline-block rounded-full bg-[#163300] px-6 py-3 text-sm font-semibold text-white transition hover:bg-[#1e4400]"
+              className="mt-6 inline-block rounded-full bg-[#171528] px-6 py-3 text-sm font-semibold text-white transition hover:bg-[#262142]"
             >
               Start wallet wizard
             </Link>
@@ -143,7 +165,7 @@ export default function WalletsPage() {
             {selected ? (
               <WalletDetail view={selected} onDeposit={() => setDepositOpen(true)} />
             ) : (
-              <div className="rounded-[28px] border border-dashed border-[#c9cdc6] bg-white/60 p-10 text-center text-sm text-[#737871]">
+              <div className="rounded-[28px] border border-dashed border-[#d9d9d9] bg-white/60 p-10 text-center text-sm text-[#59635d]">
                 Select a wallet to see balances, quorum and policy.
               </div>
             )}

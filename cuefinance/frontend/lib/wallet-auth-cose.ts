@@ -80,7 +80,8 @@ class CborReader {
     return { major, arg };
   }
 
-  decode(): CborValue {
+  decode(depth = 0): CborValue {
+    if (depth > 32) throw new Error("CBOR nesting too deep");
     const { major, arg } = this.readHead();
     switch (major) {
       case 0:
@@ -102,23 +103,23 @@ class CborReader {
       }
       case 4: {
         const arr: CborValue[] = [];
-        for (let i = 0; i < arg; i++) arr.push(this.decode());
+        for (let i = 0; i < arg; i++) arr.push(this.decode(depth + 1));
         return arr;
       }
       case 5: {
         const map = new Map<number | string, CborValue>();
         for (let i = 0; i < arg; i++) {
-          const k = this.decode();
+          const k = this.decode(depth + 1);
           if (typeof k !== "number" && typeof k !== "string") {
             throw new Error("unsupported CBOR map key");
           }
-          map.set(k, this.decode());
+          map.set(k, this.decode(depth + 1));
         }
         return map;
       }
       case 6:
         // Tag wrapper: decode the tagged value and pass it through.
-        return this.decode();
+        return this.decode(depth + 1);
       case 7: {
         if (arg === 20) return 0; // false (represented numerically; unused here)
         if (arg === 21) return 1; // true
@@ -216,8 +217,12 @@ export async function verifyCip30DataSignature(args: {
 
   const coseKey = decodeCbor(hexToBytes(args.keyHex));
   if (!(coseKey instanceof Map)) throw new Error("verification key is not a COSE_Key map");
+  const kty = coseKey.get(1);
+  if (kty !== undefined && kty !== 1) throw new Error("verification key kty is not OKP(1)");
+  const algKey = coseKey.get(3);
+  if (algKey !== undefined && algKey !== -8) throw new Error("verification key alg is not EdDSA(-8)");
   const crv = coseKey.get(-1);
-  if (crv !== undefined && crv !== 6) throw new Error("verification key is not Ed25519");
+  if (crv !== 6) throw new Error("verification key curve is not Ed25519(6)");
   const publicKey = coseKey.get(-2);
   if (!(publicKey instanceof Uint8Array) || publicKey.length !== 32) {
     throw new Error("verification key has no 32-byte public key");
@@ -242,6 +247,13 @@ export async function verifyCip30DataSignature(args: {
   }
   if (!bytesEqual(signedPayload, args.payload)) {
     throw new Error("signed payload does not match the expected message");
+  }
+  if (signature.length !== 64) throw new Error("Ed25519 signature must be 64 bytes");
+  if (protectedHeader.length > 0) {
+    const header = decodeCbor(protectedHeader);
+    if (!(header instanceof Map)) throw new Error("protected header is not a map");
+    const alg = header.get(1);
+    if (alg !== undefined && alg !== -8) throw new Error("protected header alg is not EdDSA(-8)");
   }
 
   const toSign = encodeCbor([

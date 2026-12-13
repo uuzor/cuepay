@@ -5,7 +5,7 @@
 
 "use client";
 
-import { onAuthStateChanged, signInWithCustomToken, type User } from "firebase/auth";
+import { signInWithCustomToken, type User } from "firebase/auth";
 
 import { clientAuth, firebaseConfigured } from "./firebase";
 
@@ -69,28 +69,15 @@ export async function establishWalletSession(
   return { address, keyHash, uid: credential.user.uid };
 }
 
-/** Wait briefly for a persisted Firebase session to restore, then return its user. */
-function waitForAuthUser(timeoutMs = 3000): Promise<User | null> {
-  return new Promise((resolve) => {
-    let settled = false;
-    const finish = (u: User | null) => {
-      if (settled) return;
-      settled = true;
-      resolve(u);
-    };
-    const unsubscribe = onAuthStateChanged(
-      clientAuth(),
-      (u) => {
-        unsubscribe();
-        finish(u);
-      },
-      () => finish(null),
-    );
-    setTimeout(() => {
-      unsubscribe();
-      finish(clientAuth().currentUser);
-    }, timeoutMs);
-  });
+/** Wait for the initial persisted Firebase session restore, then return its user. */
+async function waitForAuthUser(): Promise<User | null> {
+  const auth = clientAuth();
+  try {
+    await auth.authStateReady();
+  } catch {
+    // Fall through to whatever currentUser holds.
+  }
+  return auth.currentUser;
 }
 
 /**
@@ -105,7 +92,9 @@ export async function currentWalletKeyHash(): Promise<string | null> {
     if (!user) return null;
     const result = await user.getIdTokenResult();
     const claim = result.claims.keyHash;
-    return typeof claim === "string" && claim.length > 0 ? claim : user.uid;
+    // No uid fallback: rules require the claim, so a claim-less session
+    // must report signed-out rather than a false wallet identity.
+    return typeof claim === "string" && claim.length > 0 ? claim : null;
   } catch {
     return null;
   }

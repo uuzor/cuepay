@@ -55,7 +55,10 @@ const emptyState: WizardState = {
 /** Derive the payment key hash from a bech32 address (null when invalid). */
 export function keyHashOfAddress(address: string): string | null {
   try {
-    return deserializeAddress(address.trim()).pubKeyHash ?? null;
+    const h = deserializeAddress(address.trim()).pubKeyHash;
+    // Mesh returns "" for script-credential payment parts — treat anything
+    // that is not a 56-hex payment key hash as invalid (never a member).
+    return h && /^[0-9a-f]{56}$/i.test(h) ? h.toLowerCase() : null;
   } catch {
     return null;
   }
@@ -109,15 +112,33 @@ export function WizardProvider({ children }: { children: ReactNode }) {
   }, [state, hydrated]);
 
   const setState = useCallback((patch: Partial<WizardState>) => {
-    setFullState((s) => ({ ...s, ...patch }));
+    setFullState((s) => {
+      // Editing governing inputs after a chain step confirmed invalidates
+      // completed deployments (stale records must never be reused).
+      const touchesGoverning =
+        (patch.members !== undefined && JSON.stringify(patch.members) !== JSON.stringify(s.members)) ||
+        (patch.threshold !== undefined && patch.threshold !== s.threshold) ||
+        (patch.governance !== undefined && patch.governance !== s.governance) ||
+        (patch.template !== undefined && patch.template !== s.template);
+      const selfContained =
+        patch.deployments !== undefined || patch.stepTxHashes !== undefined;
+      if (touchesGoverning && !selfContained) {
+        return { ...s, ...patch, deployments: {}, stepTxHashes: {}, created: false };
+      }
+      return { ...s, ...patch };
+    });
   }, []);
 
   const setMembers = useCallback((members: WizardMember[]) => {
-    setFullState((s) => ({
-      ...s,
-      members,
-      threshold: Math.min(Math.max(1, s.threshold), Math.max(1, members.length)),
-    }));
+    setFullState((s) => {
+      const changed = JSON.stringify(s.members) !== JSON.stringify(members);
+      return {
+        ...s,
+        members,
+        threshold: Math.min(Math.max(1, s.threshold), Math.max(1, members.length)),
+        ...(changed ? { deployments: {}, stepTxHashes: {}, created: false } : {}),
+      };
+    });
   }, []);
 
   const reset = useCallback(() => setFullState(emptyState), []);
