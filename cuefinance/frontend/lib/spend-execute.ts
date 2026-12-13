@@ -115,6 +115,29 @@ function remainingAssets(walletUtxo: UTxO, payouts: Payout[]) {
  * `payer` is the BrowserWallet that will pay fees/collateral (its partial
  * signature is collected first in the ceremony).
  */
+/**
+ * Exact signer subset the tx guards will require: the first `threshold`
+ * config members, always including the payer (who must be a member).
+ * Builders turn `signers` into required-signer guards, so the subset —
+ * not the full member list — is what the ceremony must collect.
+ */
+export function chooseSigners(
+  members: string[],
+  threshold: number,
+  payerKeyHash: string | undefined,
+  payerLabel = "payer",
+): string[] {
+  if (!payerKeyHash || !members.includes(payerKeyHash)) {
+    throw new Error(`${payerLabel} wallet is not a member in the live on-chain config`);
+  }
+  if (threshold < 1 || threshold > members.length) {
+    throw new Error(`on-chain threshold ${threshold} is unreachable for ${members.length} member(s)`);
+  }
+  const chosen = members.slice(0, threshold);
+  if (!chosen.includes(payerKeyHash)) chosen[chosen.length - 1] = payerKeyHash;
+  return chosen;
+}
+
 export async function buildSpendTx(
   entry: RegistryEntry,
   payouts: Payout[],
@@ -179,14 +202,7 @@ export async function buildSpendTx(
   // (payer must be a config member — they co-sign and count to quorum).
   const payerAddr = await payer.getChangeAddress();
   const payerKH = deserializeAddress(payerAddr).pubKeyHash;
-  if (!payerKH || !config.members.includes(payerKH)) {
-    throw new Error("fee payer wallet is not a member in the live on-chain config");
-  }
-  const chosenSigners = config.members.slice(0, config.threshold);
-  if (chosenSigners.length === 0) throw new Error("on-chain config threshold is 0");
-  if (!chosenSigners.includes(payerKH)) {
-    chosenSigners[chosenSigners.length - 1] = payerKH;
-  }
+  const chosenSigners = chooseSigners(config.members, config.threshold, payerKH, "fee payer");
 
   const now = await chainNowMs(provider);
   const bucket = periodBucket(now, WEEK_MS);

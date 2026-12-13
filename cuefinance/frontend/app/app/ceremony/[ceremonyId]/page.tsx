@@ -167,8 +167,15 @@ export default function CeremonyPage({
         throw new Error("transaction body was altered — refusing to submit");
       }
       const provider = createChainProvider();
-      const freshWallet = await fetchWalletUtxo(provider, entry);
-      const freshRef = `${freshWallet.input.txHash}#${freshWallet.input.outputIndex}`;
+      let freshRef: string;
+      if (fresh.actionType.startsWith("settings-")) {
+        const { fetchLiveSettings } = await import("@/lib/settings-execute");
+        const live = await fetchLiveSettings(entry, provider);
+        freshRef = `${live.utxo.input.txHash}#${live.utxo.input.outputIndex}`;
+      } else {
+        const freshWallet = await fetchWalletUtxo(provider, entry);
+        freshRef = `${freshWallet.input.txHash}#${freshWallet.input.outputIndex}`;
+      }
       if (freshRef !== fresh.walletRef) {
         await voidCeremony(teamId, ceremonyId, "wallet UTxO moved since build — rebuild required").catch(() => {});
         throw new Error("Wallet state changed since this ceremony was built. It has been voided — rebuild from the request page.");
