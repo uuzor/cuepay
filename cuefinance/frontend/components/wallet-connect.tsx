@@ -2,8 +2,12 @@
 
 import { deserializeAddress } from "@meshsdk/core";
 import { BrowserWallet } from "@meshsdk/wallet";
+import { signOut } from "firebase/auth";
 import { ChevronRight } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
+
+import { clientAuth, firebaseConfigured } from "@/lib/firebase";
+import { establishWalletSession } from "@/lib/wallet-auth";
 
 type WalletInfo = { id: string; name: string; icon: string };
 type Connected = {
@@ -62,6 +66,19 @@ export function WalletConnect({ large = false }: { large?: boolean }) {
       const address = await bw.getChangeAddress();
       const networkId = await bw.getNetworkId();
       setConnected({ name: w.name, address, networkId });
+      // Best-effort wallet-auth session (challenge -> sign -> Firebase
+      // custom token). Non-blocking: connect itself never depends on it,
+      // and it is skipped entirely when Firebase is not configured.
+      if (firebaseConfigured()) {
+        void establishWalletSession(bw)
+          .then((s) => console.info(`[wallet-auth] signed in as ${s.keyHash.slice(0, 8)}…`))
+          .catch((e) =>
+            console.warn(
+              "[wallet-auth] session not established:",
+              e instanceof Error ? e.message : e,
+            ),
+          );
+      }
     } catch {
       setError("Connection failed — try again.");
     } finally {
@@ -86,7 +103,10 @@ export function WalletConnect({ large = false }: { large?: boolean }) {
         </div>
         <button
           type="button"
-          onClick={() => setConnected(null)}
+          onClick={() => {
+            setConnected(null);
+            if (firebaseConfigured()) void signOut(clientAuth()).catch(() => {});
+          }}
           className="rounded-md bg-white/10 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-white/20"
         >
           Disconnect

@@ -19,6 +19,8 @@
     "clsx": "^2.1.1",
     "cuefinance-off-chain": "file:../off-chain",
     "firebase": "^13.5.0",
+    "firebase-admin": "^14.6.0",
+    "libsodium-wrappers-sumo": "^0.8.4",
     "lucide-react": "^1.16.0",
     "next": "16.4.6",
     "react": "^19",

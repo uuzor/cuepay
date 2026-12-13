@@ -1,0 +1,54 @@
+rules_version = '2';
+
+// cuefinance Firestore rules (project whalepay-287d7).
+// Identity comes from wallet challenge-auth: the session uid and the
+// `keyHash` custom claim are the wallet payment key hash, minted only
+// after server-side CIP-30 signature verification (lib/wallet-auth-server.ts).
+// Authorization: only listed team members (memberKeyHashes on the team doc)
+// may access that team's subtree. Everything else is denied by default.
+// Deploy: paste into Console > Firestore > Rules, or `firebase deploy --only firestore:rules`.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedWallet() {
+      return request.auth != null && request.auth.token.keyHash is string;
+    }
+
+    function isTeamMember(teamId) {
+      return signedWallet()
+        && request.auth.token.keyHash in
+             get(/databases/$(database)/documents/teams/$(teamId)).data.memberKeyHashes;
+    }
+
+    // One-time wallet-auth challenges: Admin SDK only, never client access.
+    match /walletChallenges/{nonce} {
+      allow read, write: if false;
+    }
+
+    // Team coordination data. Doc id = walletHash (hex). The doc carries
+    // memberKeyHashes: string[] of payment key hashes.
+    match /teams/{teamId} {
+      allow read: if isTeamMember(teamId);
+      // Creator must be a member of the team they create.
+      allow create: if signedWallet()
+        && request.auth.token.keyHash in request.resource.data.memberKeyHashes;
+      // Members may update (e.g. registry sync) but cannot remove themselves
+      // or strand the team without members. On-chain governance remains the
+      // real authority; this protects coordination data integrity.
+      allow update: if isTeamMember(teamId)
+        && request.auth.token.keyHash in request.resource.data.memberKeyHashes
+        && request.resource.data.memberKeyHashes.size() > 0;
+      allow delete: if false;
+
+      // Requests, ceremonies, invoices, ... under the team.
+      match /{document=**} {
+        allow read, write: if isTeamMember(teamId);
+      }
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
