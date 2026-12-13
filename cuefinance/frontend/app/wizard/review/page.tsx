@@ -6,6 +6,8 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { appendEntry, recordFromWizard } from "@/lib/deployments-store";
+import { syncTeamToFirestore } from "@/lib/teams-store";
+import { establishWalletSession } from "@/lib/wallet-auth";
 import {
   keyHashOfAddress,
   useWizard,
@@ -161,7 +163,23 @@ export default function WizardStep3() {
           state,
           (state.deployments ?? {}) as WizardDeployments,
         );
-        if (entry) appendEntry(entry);
+        if (entry) {
+          appendEntry(entry);
+          // Best-effort Firestore sync: sign in with the payer wallet (one
+          // sign-data popup), then push the new team. No-op when Firebase
+          // is not configured; the Wallets page retries on signed-in visits.
+          const payerWallet = payerRef.current;
+          if (payerWallet) {
+            void (async () => {
+              try {
+                await establishWalletSession(payerWallet);
+                await syncTeamToFirestore(entry);
+              } catch {
+                // Local registry already persisted above.
+              }
+            })();
+          }
+        }
       }
       setPending(null);
     } catch (e) {

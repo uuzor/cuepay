@@ -6,7 +6,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { DepositDialog } from "@/components/wallets/deposit-dialog";
 import { WalletCard } from "@/components/wallets/wallet-card";
 import { WalletDetail } from "@/components/wallets/wallet-detail";
-import { loadEntries, type RegistryEntry } from "@/lib/deployments-store";
+import { loadEntries, saveEntries, type RegistryEntry } from "@/lib/deployments-store";
+import { syncLocalEntries } from "@/lib/teams-store";
 import { buildWalletView, fetchWalletView, type WalletView } from "@/lib/onchain-reads";
 import { createChainProvider, INDEXER_URL, type ChainProvider } from "@/lib/wizard-execute";
 
@@ -44,6 +45,21 @@ export default function WalletsPage() {
     void refresh(list).catch(() =>
       setError(`Could not reach chain at ${INDEXER_URL} — check the devnet is running.`),
     );
+    // Signed-in? Pull this wallet's Firestore teams down (and push any
+    // local-only teams up), then persist the merged registry locally.
+    void (async () => {
+      try {
+        const merged = await syncLocalEntries(list);
+        if (merged) {
+          saveEntries(merged);
+          setEntries(merged);
+          setSelectedId((cur) => cur ?? merged[0]?.walletAddress ?? null);
+          void refresh(merged).catch(() => {});
+        }
+      } catch {
+        // Local registry remains the fallback.
+      }
+    })();
     const t = setInterval(() => void refresh(loadEntries()), 15_000);
     return () => clearInterval(t);
   }, [refresh]);

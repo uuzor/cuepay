@@ -5,7 +5,7 @@
 
 "use client";
 
-import { signInWithCustomToken } from "firebase/auth";
+import { onAuthStateChanged, signInWithCustomToken, type User } from "firebase/auth";
 
 import { clientAuth, firebaseConfigured } from "./firebase";
 
@@ -67,4 +67,46 @@ export async function establishWalletSession(
 
   const credential = await signInWithCustomToken(clientAuth(), token);
   return { address, keyHash, uid: credential.user.uid };
+}
+
+/** Wait briefly for a persisted Firebase session to restore, then return its user. */
+function waitForAuthUser(timeoutMs = 3000): Promise<User | null> {
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (u: User | null) => {
+      if (settled) return;
+      settled = true;
+      resolve(u);
+    };
+    const unsubscribe = onAuthStateChanged(
+      clientAuth(),
+      (u) => {
+        unsubscribe();
+        finish(u);
+      },
+      () => finish(null),
+    );
+    setTimeout(() => {
+      unsubscribe();
+      finish(clientAuth().currentUser);
+    }, timeoutMs);
+  });
+}
+
+/**
+ * Key hash of the current wallet-auth session (custom claim `keyHash`,
+ * falling back to uid which is the same value), or null when signed out /
+ * Firebase not configured. Never throws.
+ */
+export async function currentWalletKeyHash(): Promise<string | null> {
+  if (!firebaseConfigured()) return null;
+  try {
+    const user = await waitForAuthUser();
+    if (!user) return null;
+    const result = await user.getIdTokenResult();
+    const claim = result.claims.keyHash;
+    return typeof claim === "string" && claim.length > 0 ? claim : user.uid;
+  } catch {
+    return null;
+  }
 }

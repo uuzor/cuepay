@@ -28,20 +28,30 @@ service cloud.firestore {
 
     // Team coordination data. Doc id = walletHash (hex). The doc carries
     // memberKeyHashes: string[] of payment key hashes.
+    // NOTE: read/update check membership on `resource` (not via get()) so
+    // collection queries filtered by
+    // `where('memberKeyHashes','array-contains',keyHash)` are provable by
+    // the rules engine. Verified live: get()-based read denied queries with
+    // permission-denied while writes succeeded.
     match /teams/{teamId} {
-      allow read: if isTeamMember(teamId);
+      allow read: if signedWallet()
+        && request.auth.token.keyHash in resource.data.memberKeyHashes;
       // Creator must be a member of the team they create.
       allow create: if signedWallet()
         && request.auth.token.keyHash in request.resource.data.memberKeyHashes;
       // Members may update (e.g. registry sync) but cannot remove themselves
       // or strand the team without members. On-chain governance remains the
       // real authority; this protects coordination data integrity.
-      allow update: if isTeamMember(teamId)
+      allow update: if signedWallet()
+        && request.auth.token.keyHash in resource.data.memberKeyHashes
         && request.auth.token.keyHash in request.resource.data.memberKeyHashes
         && request.resource.data.memberKeyHashes.size() > 0;
       allow delete: if false;
 
       // Requests, ceremonies, invoices, ... under the team.
+      // Single-doc gets evaluate the get() membership fine; if a future
+      // subcollection needs list queries, denormalize memberKeyHashes onto
+      // those docs and check `resource` instead (same pattern as above).
       match /{document=**} {
         allow read, write: if isTeamMember(teamId);
       }
