@@ -4,7 +4,7 @@ Money Finance for Cardano — invoicing, approvals, batch payments and payroll f
 
 Team funds live in contracts-library **smart wallets** (M-of-N custody) governed by a **native M-of-N admin script** — no single key can drain a team wallet. Above custody, cuefinance adds the Money Finance workflow: payment requests with maker–checker approvals, batch payments and payroll runs, invoices settled by observed deposits or on-chain escrow, amount-tiered approval policies, and a member-rotation migration ceremony.
 
-> **Status:** Phases P0–P1c and Phase 2 (incl. P2c) implemented and verified on Yaci devnet. What is built, how it is verified, and known limitations: [`Build.md`](Build.md). Full architecture/design record: [`spec/request-finance-architecture.md`](spec/request-finance-architecture.md). Frontend identification (pre-build): [`FRONTEND.md`](FRONTEND.md). Preprod deployment for manual frontend testing: [`PREPROD.md`](PREPROD.md).
+> **Status:** Phases P0–P1c and Phase 2 (incl. P2c) implemented and verified on Yaci devnet. What is built, how it is verified, and known limitations: [`Build.md`](Build.md). Full architecture/design record: [`spec/request-finance-architecture.md`](spec/request-finance-architecture.md). Frontend identification (pre-build): [`FRONTEND.md`](FRONTEND.md). Preprod deployment for manual frontend testing: [`PREPROD.md`](cuefinance/PREPROD.md).https://github.com/uuzor/cuepay/blob/main/cuefinance/evidence/demo-preprod.log
 
 ## Features
 
