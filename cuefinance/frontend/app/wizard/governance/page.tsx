@@ -83,24 +83,24 @@ function OptionCard({
       type="button"
       onClick={onSelect}
       aria-pressed={selected}
-      className={`w-full rounded-2xl border p-4 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#163300] ${
+      className={`w-full rounded-2xl border p-4 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#171528] ${
         selected
-          ? "border-[#163300] bg-[#f4f6f1] ring-1 ring-[#163300]"
-          : "border-[#e4e7e2] bg-white hover:border-[#c9cdc6]"
+          ? "border-[#171528] bg-[#f7f7f5] ring-1 ring-[#171528]"
+          : "border-[#e7e7e7] bg-white hover:border-[#d9d9d9]"
       }`}
     >
       <span className="flex items-center justify-between">
-        <span className="font-medium text-[#163300]">{title}</span>
+        <span className="font-medium text-[#171528]">{title}</span>
         <span
           aria-hidden
           className={`flex h-5 w-5 items-center justify-center rounded-full border ${
-            selected ? "border-[#163300] bg-[#163300] text-white" : "border-[#c9cdc6] text-transparent"
+            selected ? "border-[#171528] bg-[#171528] text-white" : "border-[#d9d9d9] text-transparent"
           }`}
         >
           <Check size={12} strokeWidth={1.5} />
         </span>
       </span>
-      <span className="mt-1 block text-sm leading-relaxed text-[#737871]">{desc}</span>
+      <span className="mt-1 block text-sm leading-relaxed text-[#59635d]">{desc}</span>
       {children}
     </button>
   );
@@ -128,7 +128,7 @@ export default function WizardStep2() {
     <WizardShell
       step={2}
       title="Set the guardrails"
-      subtitle="Choose how admin authority works, and what this wallet is for. You can change policies later — by quorum signature, never by us."
+      subtitle="Governance and wallet template. Changeable later — by quorum only."
       footer={
         <WizardNav
           backHref="/wizard"
@@ -140,7 +140,7 @@ export default function WizardStep2() {
     >
       <div className="space-y-7">
         <section>
-          <h2 className="mb-3 font-mono text-xs text-[#737871]">
+          <h2 className="mb-3 font-mono text-xs text-[#59635d]">
             Governance
           </h2>
           <div className="space-y-3">
@@ -154,7 +154,7 @@ export default function WizardStep2() {
               >
                 <span className="mt-3 block space-y-1">
                   {g.points.map((p) => (
-                    <span key={p} className="block text-xs text-[#737871]">— {p}</span>
+                    <span key={p} className="block text-xs text-[#59635d]">— {p}</span>
                   ))}
                 </span>
               </OptionCard>
@@ -163,7 +163,7 @@ export default function WizardStep2() {
         </section>
 
         <section>
-          <h2 className="mb-3 font-mono text-xs text-[#737871]">
+          <h2 className="mb-3 font-mono text-xs text-[#59635d]">
             Wallet template
           </h2>
           <div className="grid grid-cols-2 gap-3">
@@ -177,7 +177,7 @@ export default function WizardStep2() {
               >
                 <span className="mt-3 flex flex-wrap gap-2">
                   {t.spenders.map((s) => (
-                    <span key={s} className="rounded-md bg-white px-2 py-0.5 font-mono text-xs text-[#454745] ring-1 ring-[#e4e7e2]">
+                    <span key={s} className="rounded-md bg-white px-2 py-0.5 font-mono text-xs text-[#3b3b3b] ring-1 ring-[#e7e7e7]">
                       {s}
                     </span>
                   ))}
@@ -187,9 +187,9 @@ export default function WizardStep2() {
           </div>
         </section>
 
-        <div className="rounded-2xl bg-[#f4f6f1] p-4">
-          <p className="font-mono text-xs text-[#737871]">Quorum preview</p>
-          <p className="mt-2 text-sm text-[#163300]">
+        <div className="rounded-2xl bg-[#f7f7f5] p-4">
+          <p className="font-mono text-xs text-[#59635d]">Quorum preview</p>
+          <p className="mt-2 text-sm text-[#171528]">
             <span className="text-xl font-medium tabular-nums">
               {state.threshold}-of-{validMembers.length}
             </span>{" "}

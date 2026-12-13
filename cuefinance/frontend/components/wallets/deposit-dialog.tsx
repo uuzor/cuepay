@@ -52,25 +52,25 @@ export function DepositDialog({
   }
 
   const inputCls =
-    "w-full rounded-[12px] border border-[#e4e7e2] bg-white px-3.5 py-2.5 text-sm text-[#163300] outline-none focus:border-[#163300]";
+    "w-full rounded-[12px] border border-[#e7e7e7] bg-white px-3.5 py-2.5 text-sm text-[#171528] outline-none focus:border-[#171528]";
 
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 p-4 sm:items-center" role="dialog" aria-modal="true" aria-label="Deposit">
       <div className="w-full max-w-md rounded-[28px] bg-white p-6 shadow-2xl">
         <div className="flex items-start justify-between">
           <div>
-            <h3 className="font-serif text-2xl font-medium text-[#163300]">Deposit ADA</h3>
-            <p className="mt-1 text-sm text-[#737871]">
+            <h3 className="font-serif text-2xl font-medium text-[#171528]">Deposit ADA</h3>
+            <p className="mt-1 text-sm text-[#59635d]">
               Via Deposit only — never a plain payment to the wallet address.
             </p>
           </div>
-          <button type="button" onClick={onClose} aria-label="Close" className="rounded-full bg-[#f4f6f1] px-3 py-1 text-sm text-[#163300]">
+          <button type="button" onClick={onClose} aria-label="Close" className="rounded-full bg-[#f7f7f5] px-3 py-1 text-sm text-[#171528]">
             ✕
           </button>
         </div>
         <div className="mt-5 space-y-4">
           <div>
-            <label htmlFor="dep-payer" className="mb-1.5 block text-xs font-medium tracking-wide text-[#737871] uppercase">
+            <label htmlFor="dep-payer" className="mb-1.5 block text-xs font-medium tracking-wide text-[#59635d] uppercase">
               Payer wallet (anyone may deposit)
             </label>
             <select id="dep-payer" value={payerId} onChange={(e) => setPayerId(e.target.value)} className={inputCls}>
@@ -80,21 +80,21 @@ export function DepositDialog({
               ))}
             </select>
             {installed.length === 0 && (
-              <p className="mt-1.5 text-xs text-[#737871]">No wallet detected — install Nami, Eternl or Lace, then refresh.</p>
+              <p className="mt-1.5 text-xs text-[#59635d]">No wallet detected — install Nami, Eternl or Lace, then refresh.</p>
             )}
           </div>
           <div>
-            <label htmlFor="dep-amount" className="mb-1.5 block text-xs font-medium tracking-wide text-[#737871] uppercase">
+            <label htmlFor="dep-amount" className="mb-1.5 block text-xs font-medium tracking-wide text-[#59635d] uppercase">
               Amount (ADA)
             </label>
             <input id="dep-amount" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} className={inputCls} />
           </div>
-          {error && <p className="rounded-[12px] bg-red-50 px-4 py-3 text-sm text-[#e5484d]">{error}</p>}
+          {error && <p className="rounded-[12px] bg-red-50 px-4 py-3 text-sm text-[#dc2626]">{error}</p>}
           <button
             type="button"
             disabled={busy || !payerId}
             onClick={() => void onDeposit()}
-            className="w-full rounded-full bg-[#163300] py-3 text-sm font-semibold text-white disabled:opacity-40"
+            className="w-full rounded-full bg-[#171528] py-3 text-sm font-semibold text-white disabled:opacity-40"
           >
             {busy ? "Depositing…" : "Sign & deposit"}
           </button>

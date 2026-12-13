@@ -29,35 +29,35 @@ export function WalletCard({
       aria-pressed={selected}
       className={`w-full rounded-[22px] border p-5 text-left transition ${
         selected
-          ? "border-[#163300] bg-white ring-1 ring-[#163300]"
-          : "border-[#e4e7e2] bg-white hover:border-[#c9cdc6]"
+          ? "border-[#171528] bg-white ring-1 ring-[#171528]"
+          : "border-[#e7e7e7] bg-white hover:border-[#d9d9d9]"
       }`}
     >
       <div className="flex items-center gap-3">
-        <span className="flex h-10 w-10 items-center justify-center rounded-[12px] bg-[#163300] text-sm font-bold text-[#9fe870]">
+        <span className="flex h-10 w-10 items-center justify-center rounded-[12px] bg-[#171528] text-sm font-bold text-[#06d12b]">
           {initials || "C"}
         </span>
         <span className="min-w-0 flex-1">
-          <span className="block truncate font-medium text-[#163300]">{entry.workspaceName}</span>
-          <span className="block text-xs text-[#737871]">
+          <span className="block truncate font-medium text-[#171528]">{entry.workspaceName}</span>
+          <span className="block text-xs text-[#59635d]">
             {entry.template} · {entry.governance === "native" ? "native admin" : "plutus admin"}
           </span>
         </span>
         <span
           className={`rounded-full px-2.5 py-1 text-[11px] font-medium ${
-            view.found ? "bg-green-50 text-[#16a34a]" : "bg-red-50 text-[#e5484d]"
+            view.found ? "bg-green-50 text-[#16a34a]" : "bg-red-50 text-[#dc2626]"
           }`}
         >
           {view.found ? "Live" : "Not found"}
         </span>
       </div>
-      <p className="mt-4 font-serif text-3xl font-medium tabular-nums text-[#163300]">
-        {formatAda(view.lovelace)} <span className="text-base font-normal text-[#737871]">ADA</span>
+      <p className="mt-4 font-serif text-3xl font-medium tabular-nums text-[#171528]">
+        {formatAda(view.lovelace)} <span className="text-base font-normal text-[#59635d]">ADA</span>
       </p>
-      <p className="mt-1 font-mono text-[11px] break-all text-[#a3a39c]">
+      <p className="mt-1 font-mono text-[11px] break-all text-[#9b9b9b]">
         {entry.walletAddress}
       </p>
-      <div className="mt-3 flex items-center justify-between text-xs text-[#737871]">
+      <div className="mt-3 flex items-center justify-between text-xs text-[#59635d]">
         <span>
           {view.config ? `${view.config.threshold}-of-${view.config.members.length} quorum` : `${entry.threshold}-of-${entry.members.length} quorum (configured)`}
         </span>
