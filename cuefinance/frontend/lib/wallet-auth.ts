@@ -9,16 +9,15 @@ import { signInWithCustomToken } from "firebase/auth";
 
 import { clientAuth, firebaseConfigured } from "./firebase";
 
+// Matches @meshsdk/wallet BrowserWallet.signData — NOTE the argument order
+// is (payload, address), the reverse of raw CIP-30, and payload is the raw
+// UTF-8 string (Mesh hex-encodes it internally before calling the wallet).
 export interface WalletSigner {
   getChangeAddress(): Promise<string>;
   signData(
+    payload: string,
     address: string,
-    payloadHex: string,
   ): Promise<{ signature: string; key: string }>;
-}
-
-function bytesToHex(bytes: Uint8Array): string {
-  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
 async function postJson(path: string, body: unknown): Promise<Record<string, string>> {
@@ -36,8 +35,9 @@ async function postJson(path: string, body: unknown): Promise<Record<string, str
 
 /**
  * Challenge → wallet signature → custom token → Firebase session.
- * CIP-30 signData takes a HEX payload, so the challenge message (utf8 text)
- * is hex-encoded before signing; the server verifies against the utf8 bytes.
+ * Pass the raw challenge message: Mesh BrowserWallet.signData(payload,
+ * address) converts UTF-8 to hex internally; the server verifies the
+ * signature over the utf8 message bytes.
  */
 export async function establishWalletSession(
   wallet: WalletSigner,
@@ -53,8 +53,7 @@ export async function establishWalletSession(
   const message = challenge.message;
   if (!nonce || !message) throw new Error("wallet-auth challenge response malformed");
 
-  const payloadHex = bytesToHex(new TextEncoder().encode(message));
-  const dataSignature = await wallet.signData(address, payloadHex);
+  const dataSignature = await wallet.signData(message, address);
 
   const granted = await postJson("/api/wallet-auth/token", {
     address,
