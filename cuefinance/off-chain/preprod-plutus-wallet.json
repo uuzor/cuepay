@@ -1,0 +1,11 @@
+{
+  "seedUtxo": {
+    "txHash": "306f2241bb9c6ca7f50be5915f7dda0fef6fb842d9d0befc8c569a66d6bbec82",
+    "outputIndex": 0
+  },
+  "settingsPolicy": "dbe46aac3298dd2ef8dd112d35d3e3c7a47239bcf9f0607c15e4f31d",
+  "settingsTokenName": "73657474696e6773",
+  "walletTokenName": "57414c4c4554",
+  "closeThreshold": 3,
+  "adminHash": "9d701b21fb01fd1781d661c016b7bf82537efff5c4afa2d14b41cb03"
+}

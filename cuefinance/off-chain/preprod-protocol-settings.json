@@ -1,0 +1,14 @@
+{
+  "seedUtxo": {
+    "txHash": "1c968cb9e637567b04393defe995fee9eef5080e76d1686de1f3ab6843dad192",
+    "outputIndex": 1
+  },
+  "admin": {
+    "members": [
+      "a34fe98d0134f9f51ca48d44e03025d74ffe3777e762ec89c2f0d32f"
+    ],
+    "threshold": 1,
+    "hash": "bdd6e4fb75cc37b11728fc7383ebe92d211013bf8fcf08f1d86ce1cc"
+  },
+  "applyDelay": 0
+}

@@ -23,6 +23,7 @@ import {
 } from "@meshsdk/core";
 
 import {
+  createInvoice,
   claimInvoiceEscrowParts,
   createNativeAdmin,
   createPaymentRequest,
@@ -180,11 +181,16 @@ async function main() {
     await waitForTx(provider as never, built.txHash);
     return built.txHash;
   }
-  const fetchWallet = async (): Promise<UTxO> => {
+  const fetchWallet = async (expectedTxHash?: string): Promise<UTxO> => {
     const unit = entry.walletHash + entry.walletTokenName;
     for (let i = 0; i < 30; i++) {
       const outs = await provider.fetchAddressUTxOs(entry.walletAddress);
-      const found = outs.find((u) => u.output.amount.some((a) => a.unit === unit && a.quantity === "1"));
+      // After a spend, the indexer may briefly still list the OLD (spent)
+      // UTxO — require the output produced by the spend tx itself.
+      const found = outs.find((u) =>
+        u.output.amount.some((a) => a.unit === unit && a.quantity === "1") &&
+        (!expectedTxHash || u.input.txHash === expectedTxHash),
+      );
       if (found) return found;
       await wait(3000);
     }
@@ -218,7 +224,36 @@ async function main() {
   let walletUtxo = await fetchWallet();
   const bal2 = await lovelaceAt(entry.walletAddress);
   console.log(`  wallet ${entry.walletAddress.slice(0, 28)}… balance=${bal2} lovelace`);
-  assert(bal2 >= 13n * ADA, "deployed wallet funded (13 ADA at deploy)");
+  assert(bal2 >= 3n * ADA, "deployed wallet present (topped up below)");
+  // Resume period state from the on-chain datum (a prior partial run may
+  // already have advanced it — never assume the zero state).
+  try {
+    const { deserializeDatum } = await import("@meshsdk/core");
+    const json = deserializeDatum<{ fields?: { map?: { k: { bytes: string }; v: { fields?: { int?: bigint }[] } }[] }[] }>(
+      walletUtxo.output.plutusData!,
+    );
+    const pairs = json.fields?.[0]?.map ?? [];
+    const entryData = pairs.find((e) => e.k.bytes === policy.periodScriptHash)?.v;
+    const ints = entryData?.fields?.map((f) => Number(f.int ?? 0)) ?? [];
+    if (ints.length === 2) {
+      periodState = { period: ints[0]!, accSpend: ints[1]! };
+      log(`resumed period state from chain: period=${periodState.period} accSpend=${periodState.accSpend}`);
+    }
+  } catch { /* keep zero state */ }
+
+  // Top up the payroll wallet so the demo is safely re-runnable.
+  {
+    const topTx = await submit(
+      depositTeamWalletParts({
+        deployment: entry.walletDeployment, walletUtxo, datum: datumWithState(periodState),
+        deposit: [{ unit: "lovelace", quantity: (20n * ADA).toString() }],
+      }),
+      [founder],
+      founder,
+    );
+    walletUtxo = await fetchWallet(topTx);
+    log(`topped up payroll wallet +20 ADA (tx ${topTx.slice(0, 12)}…)`);
+  }
 
   // ── STEP 3 (F2) request → approvals → spend ──
   step(3, "Payment request → approvals → signed spend");
@@ -249,7 +284,7 @@ async function main() {
       founder,
     );
     periodState = next;
-    walletUtxo = await fetchWallet();
+    walletUtxo = await fetchWallet(tx);
     requests = markExecuted(requests, "batch-demo-1", tx);
     log(`paid ${BILL} lovelace (tx ${tx.slice(0, 12)}…)`);
   }
@@ -285,7 +320,7 @@ async function main() {
       founder,
     );
     periodState = next;
-    walletUtxo = await fetchWallet();
+    walletUtxo = await fetchWallet(tx);
     requests = markExecuted(requests, "batch-payroll-demo", tx);
     log(`payroll batch paid (tx ${tx.slice(0, 12)}…)`);
   }
@@ -326,7 +361,7 @@ async function main() {
   console.log(`  invoice ${invoice.id} issued docHash=${invoice.docHash?.slice(0, 16)}…`);
   // Fund the client (member2) from founder, then lock escrow from member2.
   await submit(
-    [output({ address: member2Addr, value: { lovelace: ESCROW + 3n * ADA } })],
+    [output({ address: member2Addr, value: { lovelace: ESCROW + 5n * ADA } })],
     [founder],
     founder,
   );
@@ -337,7 +372,7 @@ async function main() {
     claimants: [kF, kM2], payerAddress: member2Addr, expiry,
   });
   const lockTx = await submit(
-    [invoiceEscrowLockOutput({ script: escrowScript, datum: escrowDatum, value: { lovelace: ESCROW + 2n * ADA } })],
+    [invoiceEscrowLockOutput({ script: escrowScript, datum: escrowDatum, value: { lovelace: ESCROW + 1n * ADA } })],
     [member2],
     member2,
   );
@@ -356,7 +391,7 @@ async function main() {
   );
   log("founder claimed escrow to release address");
   const walletBefore5 = await lovelaceAt(entry.walletAddress);
-  await submit(
+  const depTx5 = await submit(
     depositTeamWalletParts({
       deployment: entry.walletDeployment, walletUtxo, datum: datumWithState(periodState),
       deposit: [{ unit: "lovelace", quantity: ESCROW.toString() }],
@@ -364,7 +399,7 @@ async function main() {
     [founder],
     founder,
   );
-  walletUtxo = await fetchWallet();
+  walletUtxo = await fetchWallet(depTx5);
   assert((await lovelaceAt(entry.walletAddress)) - walletBefore5 === ESCROW, "claimed proceeds deposited into payroll wallet");
 
   // ── STEP 6 (F5) plutus rotation ──

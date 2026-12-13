@@ -81,6 +81,15 @@ plutus deposit 2 ADA + stake/min-UTxO/fees) and exits with a
 CARDANO_NETWORK=preprod npx tsx scripts/demo-preprod.mts 2>&1 | tee ../evidence/demo-preprod.log
 ```
 
+**Recorded run completed 2026-12-13** (`evidence/demo-preprod.log`): steps
+1–5 via `demo-preprod.mts`; the step-6 tail via `resume-step6.mts` (mint
+collateral/stale-seed fixes, founder top-up) and re-verified by
+`verify-plutus-rotation.mts`. Final state: payroll wallet **12 ADA**,
+plutus wallet **2.5 ADA** (open — Close impossible at rotated 1-of-1 vs
+`close_threshold=3`), plutus settings founder-only **1-of-1** with
+member2-only spend rejected at script evaluation, native settings
+unchanged 2-of-2.
+
 ## Notes / limits
 
 - Deployment transactions are irreversible (one-shot seeds); re-running the

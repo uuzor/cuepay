@@ -1,0 +1,103 @@
+
+=== STEP 1/6 Identity + preflight ===
+  founder addr_test1qz35l6vdqy60nagu5j… balance=39891251 lovelace
+  member2 addr_test1qpdafwdx4lez95xd3q… balance=6000000 lovelace
+  ✓ founder balance covers the demo budget
+  ✓ deployed settings UTxO found on Preprod
+  live config: 2-of-2 members=5bd4b9a6,a34fe98d
+
+=== STEP 2/6 Verify deployed payroll wallet ===
+  wallet addr_test1wrnx0537vvu8n8avpf… balance=3000000 lovelace
+  ✓ deployed wallet present (topped up below)
+[demo-preprod] resumed period state from chain: period=1797465600000 accSpend=10000000
+[demo-preprod] topped up payroll wallet +20 ADA (tx 6ad677b5d391…)
+
+=== STEP 3/6 Payment request → approvals → signed spend ===
+  ✓ bill approved by member2 (maker founder)
+[demo-preprod] paid 2000000 lovelace (tx f5f641f3c7f3…)
+
+=== STEP 4/6 Payroll batch — exactly once ===
+  ✓ payroll selection: 2 lines (skipped 1)
+[demo-preprod] payroll batch paid (tx c104137a6277…)
+  ✓ re-run selection is a no-op (exactly-once)
+
+=== STEP 5/6 Invoice escrow — lock → claim → deposit ===
+[demo-preprod] reusing existing protocol settings deployment
+  ✓ protocol settings UTxO found
+  invoice inv-demo-1797125749400 issued docHash=a511f8b37d311c79…
+  ✓ escrow locked (tx 25f3f8937f77…)
+[demo-preprod] founder claimed escrow to release address
+  ✓ claimed proceeds deposited into payroll wallet
+
+=== STEP 6/6 Plutus rotation — settings_admin self-rotation ===
+  ✓ plutus settings launched
+[demo-preprod] FAILED: 958554 lovelace are missing: the transaction takes 6645313, the fee of 2175563 and change of at least 969750 included, and 5686759 are available; the fee is an upper bound, taken before the scripts were evaluated
+/workspaces/cuepay/cuefinance/off-chain/scripts/resume-step6.mts:29
+  walletSpendParts,
+  ^
+SyntaxError: The requested module '../src/index.js' does not provide an export named 'walletSpendParts'
+    at #asyncInstantiate (node:internal/modules/esm/module_job:455:21)
+    at async ModuleJob.run (node:internal/modules/esm/module_job:553:5)
+    at async node:internal/modules/esm/loader:647:26
+    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:101:5)
+
+Node.js v24.22.2
+[resume-step6] founder balance=4186759 lovelace
+[resume-step6] member2 topped up founder +8000000 lovelace (tx 1cc00b9a65a5…)
+[resume-step6] founder balance after topup=12186759 lovelace
+[resume-step6] FAILED: Cannot convert a BigInt value to a number
+[resume-step6] founder balance=12186759 lovelace
+[resume-step6] founder utxos=5 max=8000000 lovelace
+[resume-step6] recovered plutus settings policy=dbe46aac3298… from tx 7623805d43a9…
+[resume-step6] live plutus config: 2-of-2
+[resume-step6] team_admin credential registered (tx 2712dab7d5f3…)
+[resume-step6] node submit error: {"data":{"status_code":400,"error":"Bad Request","message":"{\"contents\":{\"contents\":{\"contents\":{\"era\":\"ShelleyBasedEraConway\",\"error\":[\"ConwayMempoolFailure \\\"All inputs are spent. Transaction has probably already been included\\\"\"],\"kind\":\"ShelleyTxValidationError\"},\"tag\":\"TxValidationErrorInCardanoMode\"},\"tag\":\"TxCmdTxSubmitValidationError\"},\"tag\":\"TxSubmitFail\"}"},"headers":{"date":"Sun, 13 Dec 2026 01:45:48 GMT","content-type":"application/json","transfer-encoding":"chunked","connection":"keep-alive","server":"cloudflare","access-control-allow-origin":"*","nel":"{\"report_to\":\"cf-nel\",\"success_fraction\":0.0,\"max_age\":604800}","report-to":"{\"group\":\"cf-nel\",\"max_age\":604800,\"endpoints\":[{\"url\":\"https://a.nel.cloudflare.com/report/v4?s=xRsp4KMaWVy6yLTkfckCVis3tVE3Ew%2FZzkrjrxg0P9Vw00OpMUE7LJzReqPlgxjlSygFuQCVnL3qQb7Eojv%2Bt9pSrOeq5yTLQ%2FDk0Q6ZcAyPdVua4fcLGsVPV7%2FoYxeZnd8aUiEFx6UTIy0YrTcOhqfyiYJwWDVXZXnSZL%2FClNnqfcyA6qyqwvYIsrMX4IuyTxquV%2B5XsBs%3D\"}]}","cf-cache-status":"DYNAMIC","strict-transport-security":"max-age=31536000; includeSubDomains; preload","cf-ray":"a6914a9c6903696e-LHR","alt-svc":"h3=\":443\"; ma=86400"},"status":400}
+[resume-step6] FAILED: tx 641a321f6c999aad576c1227d3508a89b14948eb6cfcd3ddf32b3a4921c967cd was not confirmed in time
+[resume-step6] founder balance=9925633 lovelace
+[resume-step6] FAILED: output: the output holds 150606 lovelace, less than the 969750 it needs
+[resume-step6] founder balance=9925633 lovelace
+[resume-step6] FAILED: output: the output holds 150606 lovelace, less than the 969750 it needs
+[resume-step6] founder balance=9925633 lovelace
+[resume-step6] member2 balance 1650606 too low to top up founder — payroll spend below
+[resume-step6] normalized founder utxos (split tx 99172746cf99…)
+[resume-step6] FAILED: p.amount is not iterable
+[resume-step6] founder balance=9751464 lovelace
+[resume-step6] member2 balance 1650606 too low to top up founder — payroll spend below
+[resume-step6] founder utxos already normalized (2 chunks ≥3 ADA)
+[resume-step6] payroll spend topped up founder +10 ADA (tx a2f592ba9290…)
+[resume-step6] founder balance after payroll topup=18887261 lovelace
+[resume-step6] founder utxos=6 max=10000000 lovelace
+[resume-step6] FAILED: {"data":"","headers":{"date":"Sun, 13 Dec 2026 01:51:24 GMT","content-length":"0","connection":"keep-alive","vary":"origin, access-control-request-method, access-control-request-headers","access-control-allow-origin":"*","access-control-expose-headers":"*","nel":"{\"report_to\":\"cf-nel\",\"success_fraction\":0.0,\"max_age\":604800}","age":"16","report-to":"{\"group\":\"cf-nel\",\"max_age\":604800,\"endpoints\":[{\"url\":\"https://a.nel.cloudflare.com/report/v4?s=WRhmWCU%2BgXgVaAA3eqeDYoIazcFHD4AAvMv%2BJ8NGrduw9PZ%2BRCTLijn3pykYWd9e6bJmUFo5Fqg36H6kbBB4I3EXv22wVeOzSHRcFroYu18ukaIUEoN8TKpYQ6bfJIarG09wKsioNyv%2FVZX7AlfUviBU0zRrp3n0JpM35oCWlgZ%2Fxa%2BIhYBtYC4lfkEeW%2F0OMCHmw8lD%2FIs%3D\"}]}","cf-cache-status":"DYNAMIC","strict-transport-security":"max-age=31536000; includeSubDomains; preload","server":"cloudflare","cf-ray":"a69152d1ae80d05c-LHR","alt-svc":"h3=\":443\"; ma=86400"},"status":404}
+[resume-step6] founder balance=18887261 lovelace
+[resume-step6] founder utxos=6 max=10000000 lovelace
+[resume-step6] recovered plutus settings policy=dbe46aac3298… from tx 7623805d43a9…
+[resume-step6] live plutus config: 2-of-2
+[resume-step6] team_admin credential registered (tx 306f2241bb9c…)
+[resume-step6] plutus wallet minted+funded (deposit tx 5ba6473c93c4…)
+  ✓ settings rotated live by its own quorum: 1-of-1
+  ✓ member2-only spend under rotated config rejected=true (output "wallet": the output holds 500000 lovelace, less than the 1086120 it needs…)
+  ✓ founder-only spend submitted
+  ✓ close refused fail-closed (close_threshold=3 unreachable at 1 member): rejected=true
+
+=== RESUME SUMMARY (Preprod Step 6 tail) ===
+  plutus wallet: 2500000 lovelace (open by design — close impossible at 1-of-1)
+  founder:       11745232 lovelace
+STEP 6 COMPLETE
+
+=== POST-ROTATION VERIFICATION (fresh member2-only negative) ===
+  plutus settings live config: 1-of-1 members=a34fe98d
+  ✓ plutus settings rotated live to founder-only 1-of-1
+  native settings live config: 2-of-2 (unchanged)
+  ✓ native settings unchanged at 2-of-2
+  plutus wallet addr_test1wqjje6advjl04mwwkv… lovelace=2500000
+  ✓ member2-only spend rejected=true
+    rejection: spend: script evaluation failed: Spend[1] failed: Error evaluated
+script: 252cebad64befaedceb323614ca2c3fa13e2e23adf2481dcf008009e
+spent budget: { mem: 163845, steps: 53502121 }
+
+=== FINAL BALANCES (Preprod, lovelace) ===
+  payroll wallet: 12000000
+  plutus wallet:  2500000 (open by design — close impossible at 1-of-1 vs close_threshold=3)
+  founder:        11745232
+  member2:        1650606
+VERIFY COMPLETE
