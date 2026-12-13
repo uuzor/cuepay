@@ -29,6 +29,10 @@ export interface WizardState {
   governance: Governance;
   template: WalletTemplate;
   created: boolean;
+  /** Chain deployments derived during Step 3 (JSON-serializable records). */
+  deployments: Record<string, unknown>;
+  /** Confirmed tx hash per chain-step id, in execution order. */
+  stepTxHashes: Record<string, string>;
 }
 
 const STORAGE_KEY = "cuefinance-wallet-wizard-v1";
@@ -44,6 +48,8 @@ const emptyState: WizardState = {
   governance: "native",
   template: "payroll",
   created: false,
+  deployments: {},
+  stepTxHashes: {},
 };
 
 /** Derive the payment key hash from a bech32 address (null when invalid). */

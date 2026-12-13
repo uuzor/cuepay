@@ -26,6 +26,9 @@ importers:
       clsx:
         specifier: ^2.1.1
         version: 2.1.1
+      cuefinance-off-chain:
+        specifier: file:../off-chain
+        version: file:../off-chain(@bufbuild/protobuf@1.10.1)(@harmoniclabs/bytestring@1.0.0)(@harmoniclabs/crypto@0.3.2)(@meshsdk/core-cst@2.0.1(@harmoniclabs/bytestring@1.0.0)(@harmoniclabs/crypto@0.3.2))(debug@4.4.3)
       lucide-react:
         specifier: ^1.16.0
         version: 1.17.0(react@19.2.4)
@@ -301,6 +304,13 @@ packages:
     resolution: {integrity: sha512-vZeOkKaAjyV4+RH3+rJZIfDFJAfr+7fyYr6sLDKbYX3uuTVszhFe9/YKf5DNqrDb5cKdKVlYkGn6DTDqMitAnA==}
     peerDependencies:
       '@bufbuild/protobuf': ^1.4.2
+
+  '@contracts-library/meshjs@0.2.0':
+    resolution: {integrity: sha512-OlEjfBOERcx7HjCzbnJb/9F/yvXpS3pgowQsfXjceMq+vUuoNO7Hm9I+NuhvQ84OmqmASqLWpmVEz5e63aUJXQ==}
+    engines: {node: '>=22'}
+    peerDependencies:
+      '@meshsdk/core': ^2.0.0
+      '@meshsdk/core-cst': ^2.0.0
 
   '@date-fns/tz@1.4.1':
     resolution: {integrity: sha512-P5LUNhtbj6YfI3iJjw5EL9eUAG6OitD0W3fWQcpQjDRc/QIsL0tRNuO1PcDvPccWL1fSTXXdE1ds+l95DV/OFA==}
@@ -1122,6 +1132,10 @@ packages:
   csstype@3.2.3:
     resolution: {integrity: sha512-z1HGKcYy2xA8AGQfwrn0PAy+PB7X/GSj3UVJW9qKyn43xWa+gl5nXmU4qqLMRzWVLFC8KusUX8T/0kCiOYpAIQ==}
 
+  cuefinance-off-chain@file:../off-chain:
+    resolution: {directory: ../off-chain, type: directory}
+    engines: {node: '>=22'}
+
   date-fns@4.1.0:
     resolution: {integrity: sha512-Ukq0owbQXxa/U3EGtsdVBkR1w7KOQ5gIBqdH2hkvknzZPYvBxb/aa6E8L7tmjFtkwZBu3UXBbjIgPo/Ez4xaNg==}
 
@@ -1180,6 +1194,10 @@ packages:
 
   dom-walk@0.1.2:
     resolution: {integrity: sha512-6QvTW9mrGeIegrFXdtQi9pk7O/nSK6lSdXW2eqUspN5LWD7UTji2Fqw5V2YLjBpHEoU9Xl/eUWNpDeZvoyOv2w==}
+
+  dotenv@16.6.1:
+    resolution: {integrity: sha512-uBq4egWHTcTt33a72vpSG0z3HnPuIl6NqYcTrKEg2azoEyl2hpW0zqlxysq2pK9HlDIHyHyakeYaYnSAwd8bow==}
+    engines: {node: '>=12'}
 
   dotenv@17.4.2:
     resolution: {integrity: sha512-nI4U3TottKAcAD9LLud4Cb7b2QztQMUEfHbvhTH09bqXTxnSie8WnjPALV/WMCrJZ6UV/qHJ6L03OqO3LcdYZw==}
@@ -2756,6 +2774,11 @@ snapshots:
     dependencies:
       '@bufbuild/protobuf': 1.10.1
 
+  '@contracts-library/meshjs@0.2.0(@meshsdk/core-cst@2.0.1(@harmoniclabs/bytestring@1.0.0)(@harmoniclabs/crypto@0.3.2))(@meshsdk/core@2.0.1(@bufbuild/protobuf@1.10.1)(@harmoniclabs/bytestring@1.0.0)(@harmoniclabs/crypto@0.3.2)(debug@4.4.3))':
+    dependencies:
+      '@meshsdk/core': 2.0.1(@bufbuild/protobuf@1.10.1)(@harmoniclabs/bytestring@1.0.0)(@harmoniclabs/crypto@0.3.2)(debug@4.4.3)
+      '@meshsdk/core-cst': 2.0.1(@harmoniclabs/bytestring@1.0.0)(@harmoniclabs/crypto@0.3.2)
+
   '@date-fns/tz@1.4.1':
     optional: true
 
@@ -3630,6 +3653,23 @@ snapshots:
 
   csstype@3.2.3: {}
 
+  cuefinance-off-chain@file:../off-chain(@bufbuild/protobuf@1.10.1)(@harmoniclabs/bytestring@1.0.0)(@harmoniclabs/crypto@0.3.2)(@meshsdk/core-cst@2.0.1(@harmoniclabs/bytestring@1.0.0)(@harmoniclabs/crypto@0.3.2))(debug@4.4.3):
+    dependencies:
+      '@contracts-library/meshjs': 0.2.0(@meshsdk/core-cst@2.0.1(@harmoniclabs/bytestring@1.0.0)(@harmoniclabs/crypto@0.3.2))(@meshsdk/core@2.0.1(@bufbuild/protobuf@1.10.1)(@harmoniclabs/bytestring@1.0.0)(@harmoniclabs/crypto@0.3.2)(debug@4.4.3))
+      '@meshsdk/core': 2.0.1(@bufbuild/protobuf@1.10.1)(@harmoniclabs/bytestring@1.0.0)(@harmoniclabs/crypto@0.3.2)(debug@4.4.3)
+      dotenv: 16.6.1
+    transitivePeerDependencies:
+      - '@bufbuild/protobuf'
+      - '@dcspark/cardano-multiplatform-lib-asmjs'
+      - '@dcspark/cardano-multiplatform-lib-browser'
+      - '@dcspark/cardano-multiplatform-lib-nodejs'
+      - '@harmoniclabs/bytestring'
+      - '@harmoniclabs/crypto'
+      - '@meshsdk/core-cst'
+      - debug
+      - react-native-b4a
+      - supports-color
+
   date-fns@4.1.0:
     optional: true
 
@@ -3665,6 +3705,8 @@ snapshots:
   diff@8.0.4: {}
 
   dom-walk@0.1.2: {}
+
+  dotenv@16.6.1: {}
 
   dotenv@17.4.2: {}
 

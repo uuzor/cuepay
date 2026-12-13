@@ -1,80 +1,190 @@
 "use client";
 
-import { resolveNativeScriptHash, type NativeScript } from "@meshsdk/core";
+import { BrowserWallet } from "@meshsdk/wallet";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import {
   keyHashOfAddress,
   useWizard,
 } from "@/components/wizard/wizard-context";
 import { WizardNav, WizardShell } from "@/components/wizard/wizard-shell";
+import {
+  buildStepTx,
+  chainStepsFor,
+  createChainProvider,
+  resolveClientNetwork,
+  signWithWallet,
+  submitSigned,
+  waitForTxOnChain,
+  INDEXER_URL,
+  type ChainProvider,
+  type WizardDeployments,
+} from "@/lib/wizard-execute";
 
-const chainSteps = [
-  ["Register admin credential", "Stake registration for the quorum script"],
-  ["Launch team settings", "Locks the member set + threshold on-chain"],
-  ["Mint wallet", "One-shot NFT + spending policy datum"],
-] as const;
+type WalletInfo = { id: string; name: string; icon: string };
+
+const PENDING_KEY = "cuefinance-wizard-pending-v1";
+
+interface PendingTx {
+  stepId: string;
+  unsignedTx: string;
+  signedTx: string;
+  signedBy: string[]; // member ids
+}
 
 export default function WizardStep3() {
   const router = useRouter();
   const { state, setState, validMembers } = useWizard();
+  const [provider, setProvider] = useState<ChainProvider | null>(null);
+  const [network, setNetwork] = useState<unknown>(null);
+  const [installed, setInstalled] = useState<WalletInfo[]>([]);
+  const [payer, setPayer] = useState<BrowserWallet | null>(null);
+  const [payerKeyHash, setPayerKeyHash] = useState<string | null>(null);
+  const [pending, setPending] = useState<PendingTx | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const payerRef = useRef<BrowserWallet | null>(null);
+
+  const steps = useMemo(() => chainStepsFor(state), [state]);
+  const activeIndex = steps.findIndex((s) => !state.stepTxHashes[s.id]);
+  const allDone = activeIndex === -1;
+  const deployments = (state.deployments ?? {}) as WizardDeployments;
 
   useEffect(() => {
     if (validMembers.length === 0) router.replace("/wizard");
   }, [validMembers.length, router]);
 
-  const nativeHash = useMemo(() => {
-    if (state.governance !== "native") return null;
-    const hashes = validMembers
-      .map((m) => keyHashOfAddress(m.address))
-      .filter((h): h is string => h !== null);
-    if (hashes.length !== validMembers.length || hashes.length === 0) return null;
-    const script: NativeScript = {
-      type: "atLeast",
-      required: state.threshold,
-      scripts: [...new Set(hashes)].sort().map((keyHash) => ({ type: "sig", keyHash })),
-    };
-    return resolveNativeScriptHash(script);
-  }, [state.governance, state.threshold, validMembers]);
+  useEffect(() => {
+    const p = createChainProvider();
+    setProvider(p);
+    setInstalled(BrowserWallet.getInstalledWallets());
+    resolveClientNetwork(p).then(setNetwork).catch(() => setError("Could not reach the chain endpoint — check NEXT_PUBLIC_INDEXER_URL."));
+    try {
+      const raw = sessionStorage.getItem(PENDING_KEY);
+      if (raw) setPending(JSON.parse(raw) as PendingTx);
+    } catch { /* fresh */ }
+  }, []);
+
+  useEffect(() => {
+    try {
+      if (pending) sessionStorage.setItem(PENDING_KEY, JSON.stringify(pending));
+      else sessionStorage.removeItem(PENDING_KEY);
+    } catch { /* storage unavailable */ }
+  }, [pending]);
+
+  const connectPayer = useCallback(async (walletId: string) => {
+    setError(null);
+    try {
+      const bw = await BrowserWallet.enable(walletId);
+      const addr = await bw.getChangeAddress();
+      const { deserializeAddress } = await import("@meshsdk/core");
+      const hash = deserializeAddress(addr).pubKeyHash ?? null;
+      payerRef.current = bw;
+      setPayer(bw);
+      setPayerKeyHash(hash);
+      if (hash && !validMembers.some((m) => keyHashOfAddress(m.address) === hash)) {
+        setError("Payer wallet is not a workspace member — pick a member wallet as payer (it provides seed + fees).");
+      }
+    } catch {
+      setError("Wallet connection failed.");
+    }
+  }, [validMembers]);
+
+  const activeStep = allDone ? null : steps[activeIndex];
+
+  const build = useCallback(async () => {
+    if (!provider || !network || !payerRef.current || !activeStep) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const { unsignedTx, deployments: next } = await buildStepTx(
+        activeStep.id,
+        state,
+        payerRef.current,
+        provider,
+        network as never,
+        (state.deployments ?? {}) as WizardDeployments,
+      );
+      setState({ deployments: next as unknown as Record<string, unknown> });
+      setPending({ stepId: activeStep.id, unsignedTx, signedTx: unsignedTx, signedBy: [] });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Build failed.");
+    } finally {
+      setBusy(false);
+    }
+  }, [activeStep, network, provider, setState, state]);
+
+  const signAsMember = useCallback(async (memberId: string, walletId: string) => {
+    if (!pending) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const member = state.members.find((m) => m.id === memberId);
+      const expected = member ? keyHashOfAddress(member.address) : null;
+      const bw = await BrowserWallet.enable(walletId);
+      const addr = await bw.getChangeAddress();
+      const { deserializeAddress } = await import("@meshsdk/core");
+      const hash = deserializeAddress(addr).pubKeyHash;
+      if (!expected || hash !== expected) {
+        throw new Error(
+          `Wallet keyhash ${hash?.slice(0, 10)}… does not match member ${member?.label ?? memberId} — enable that member's wallet.`,
+        );
+      }
+      const signedTx = await signWithWallet(pending.signedTx, bw);
+      setPending({ ...pending, signedTx, signedBy: [...pending.signedBy, memberId] });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Signing failed.");
+    } finally {
+      setBusy(false);
+    }
+  }, [pending, state.members]);
+
+  const submitStep = useCallback(async () => {
+    if (!provider || !pending || !activeStep) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const txHash = await submitSigned(provider, pending.signedTx);
+      await waitForTxOnChain(provider, txHash);
+      setState({
+        stepTxHashes: { ...state.stepTxHashes, [activeStep.id]: txHash },
+        created: true,
+      });
+      setPending(null);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Submission failed — the round may need a rebuild.");
+    } finally {
+      setBusy(false);
+    }
+  }, [activeStep, pending, provider, setState, state.stepTxHashes]);
+
+  const signedCount = pending?.signedBy.length ?? 0;
+  const required = activeStep?.required ?? 0;
 
   return (
     <WizardShell
       step={3}
       title="Review, then sign"
-      subtitle="This is exactly what will be deployed. Every member should verify the quorum below matches the people in the room — signatures bind to these parameters."
+      subtitle="These transactions deploy your workspace for real. Each step collects the required member signatures in this browser, then submits. Verify the quorum before anyone signs."
       footer={
         <WizardNav
           backHref="/wizard/governance"
-          continueLabel="Create workspace"
-          continueDisabled={validMembers.length === 0}
-          onContinue={() => {
-            setState({ created: true });
-            router.push("/wizard/fund");
-          }}
+          continueLabel={allDone ? "Continue to funding" : "Complete signing above"}
+          continueDisabled={!allDone}
+          onContinue={() => router.push("/wizard/fund")}
         />
       }
     >
       <div className="space-y-5">
         <div className="rounded-[22px] border border-[#e4e7e2] bg-white p-5">
           <p className="font-mono text-[11px] tracking-[0.18em] text-[#737871] uppercase">Workspace</p>
-          <p className="mt-1.5 font-serif text-2xl font-medium text-[#163300]">
-            {state.workspaceName || "Untitled workspace"}
-          </p>
+          <p className="mt-1.5 font-serif text-2xl font-medium text-[#163300]">{state.workspaceName || "Untitled workspace"}</p>
           <p className="mt-1 text-sm text-[#737871]">
             {state.threshold}-of-{validMembers.length} quorum ·{" "}
-            {state.governance === "native" ? "native script admin" : "plutus authorizers"} · {state.template} wallet
+            {state.governance === "native" ? "native script admin" : "plutus authorizers (§P2c)"} · {state.template} wallet
           </p>
-          {nativeHash && (
-            <p className="mt-3 rounded-[12px] bg-[#f4f6f1] px-3.5 py-2.5 font-mono text-xs break-all text-[#163300]">
-              native script {nativeHash}
-            </p>
-          )}
-        </div>
-
-        <div className="rounded-[22px] border border-[#e4e7e2] bg-white p-5">
-          <p className="mb-3 font-mono text-[11px] tracking-[0.18em] text-[#737871] uppercase">Members</p>
-          <ul className="divide-y divide-[#ececea]">
+          <ul className="mt-4 divide-y divide-[#ececea]">
             {state.members.map((m) => {
               const hash = keyHashOfAddress(m.address);
               return (
@@ -84,44 +194,145 @@ export default function WizardStep3() {
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-sm font-medium text-[#163300]">{m.label || "Unnamed member"}</span>
-                    <span className="block font-mono text-[11px] text-[#a3a39c]">
-                      {hash ? `${hash.slice(0, 12)}…${hash.slice(-6)}` : "no valid address"}
-                    </span>
+                    <span className="block font-mono text-[11px] text-[#a3a39c]">{hash ? `${hash.slice(0, 12)}…${hash.slice(-6)}` : "no valid address"}</span>
                   </span>
-                  <span className="rounded-full bg-[#f4f6f1] px-2.5 py-1 text-[11px] font-medium text-[#163300]">
-                    {m.role}
-                  </span>
+                  <span className="rounded-full bg-[#f4f6f1] px-2.5 py-1 text-[11px] font-medium text-[#163300]">{m.role}</span>
                 </li>
               );
             })}
           </ul>
+          <p className="mt-3 font-mono text-[11px] break-all text-[#a3a39c]">
+            chain endpoint: {INDEXER_URL}
+          </p>
         </div>
 
         <div className="rounded-[22px] border border-[#e4e7e2] bg-white p-5">
-          <p className="mb-3 font-mono text-[11px] tracking-[0.18em] text-[#737871] uppercase">
-            On-chain steps · in order
-          </p>
+          <p className="mb-3 font-mono text-[11px] tracking-[0.18em] text-[#737871] uppercase">On-chain steps · in order</p>
           <ol className="space-y-3">
-            {chainSteps.map(([title, desc], i) => (
-              <li key={title} className="flex items-center gap-3">
-                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#f4f6f1] font-mono text-xs font-medium text-[#163300]">
-                  {i + 1}
-                </span>
-                <span className="flex-1">
-                  <span className="block text-sm font-medium text-[#163300]">{title}</span>
-                  <span className="block text-xs text-[#737871]">{desc}</span>
-                </span>
-                <span className="rounded-full bg-amber-50 px-2.5 py-1 text-[11px] font-medium text-amber-700">
-                  Pending signature
-                </span>
-              </li>
-            ))}
+            {steps.map((s, i) => {
+              const doneHash = state.stepTxHashes[s.id];
+              const isActive = i === activeIndex;
+              return (
+                <li key={s.id} className={`rounded-[16px] border p-4 ${isActive ? "border-[#163300] bg-[#f4f6f1]" : "border-[#ececea] bg-white"}`}>
+                  <div className="flex items-center gap-3">
+                    <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full font-mono text-xs font-medium ${doneHash ? "bg-[#9fe870] text-[#163300]" : "bg-[#f4f6f1] text-[#163300]"}`}>
+                      {doneHash ? "✓" : i + 1}
+                    </span>
+                    <span className="flex-1">
+                      <span className="block text-sm font-medium text-[#163300]">{s.title}</span>
+                      <span className="block text-xs text-[#737871]">{s.desc}</span>
+                    </span>
+                    {doneHash ? (
+                      <span className="font-mono text-[11px] text-[#16a34a]">{doneHash.slice(0, 10)}…</span>
+                    ) : (
+                      <span className={`rounded-full px-2.5 py-1 text-[11px] font-medium ${isActive ? "bg-white text-[#163300] ring-1 ring-[#163300]" : "bg-[#f4f6f1] text-[#737871]"}`}>
+                        {isActive ? "Active" : "Pending"}
+                      </span>
+                    )}
+                  </div>
+
+                  {isActive && (
+                    <div className="mt-4 space-y-3 border-t border-[#e4e7e2] pt-4">
+                      {!payer ? (
+                        <div>
+                          <p className="mb-2 text-xs font-medium tracking-wide text-[#737871] uppercase">Payer (provides seed + fees)</p>
+                          {installed.length === 0 ? (
+                            <p className="text-sm text-[#737871]">No wallet detected — install Nami, Eternl or Lace, then refresh.</p>
+                          ) : (
+                            <div className="flex flex-wrap gap-2">
+                              {installed.map((w) => (
+                                <button
+                                  key={w.id}
+                                  type="button"
+                                  onClick={() => void connectPayer(w.id)}
+                                  className="flex items-center gap-2 rounded-full border border-[#e4e7e2] bg-white px-3 py-1.5 text-sm font-medium text-[#163300] hover:bg-[#f4f6f1]"
+                                >
+                                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                                  <img src={w.icon} alt="" className="h-5 w-5 rounded-full" />
+                                  {w.name}
+                                </button>
+                              ))}
+                            </div>
+                          )}
+                          {payerKeyHash && !validMembers.some((m) => keyHashOfAddress(m.address) === payerKeyHash) && (
+                            <p className="mt-2 text-xs text-[#e5484d]">Payer is not a workspace member — pick a member wallet.</p>
+                          )}
+                        </div>
+                      ) : (
+                        <>
+                          <p className="font-mono text-[11px] break-all text-[#737871]">
+                            payer key {payerKeyHash?.slice(0, 16)}…
+                          </p>
+                          {!pending ? (
+                            <button
+                              type="button"
+                              disabled={busy || !provider || !network}
+                              onClick={() => void build()}
+                              className="rounded-full bg-[#163300] px-5 py-2.5 text-sm font-medium text-white disabled:opacity-40"
+                            >
+                              {busy ? "Building…" : `Build “${s.title}” transaction`}
+                            </button>
+                          ) : (
+                            <>
+                              <ul className="space-y-2">
+                                {validMembers.map((m) => {
+                                  const signed = pending.signedBy.includes(m.id);
+                                  return (
+                                    <li key={m.id} className="flex items-center gap-3 rounded-[12px] bg-white px-3 py-2 ring-1 ring-[#e4e7e2]">
+                                      <span className={`flex h-6 w-6 items-center justify-center rounded-full text-xs ${signed ? "bg-[#9fe870] text-[#163300]" : "bg-[#f4f6f1] text-[#737871]"}`}>
+                                        {signed ? "✓" : (m.label || "?").slice(0, 1).toUpperCase()}
+                                      </span>
+                                      <span className="flex-1 text-sm text-[#163300]">{m.label}</span>
+                                      {!signed && (
+                                        <select
+                                          aria-label={`Wallet for ${m.label}`}
+                                          className="rounded-full border border-[#e4e7e2] px-2 py-1 text-xs"
+                                          defaultValue=""
+                                          onChange={(e) => {
+                                            if (e.target.value) void signAsMember(m.id, e.target.value);
+                                          }}
+                                          disabled={busy}
+                                        >
+                                          <option value="" disabled>Sign with…</option>
+                                          {installed.map((w) => (
+                                            <option key={w.id} value={w.id}>{w.name}</option>
+                                          ))}
+                                        </select>
+                                      )}
+                                    </li>
+                                  );
+                                })}
+                              </ul>
+                              <p className="text-xs text-[#737871]">
+                                {signedCount}/{required} signatures collected
+                                {signedCount < required ? " — each member signs with their own wallet (same browser, sequential)." : ""}
+                              </p>
+                              <button
+                                type="button"
+                                disabled={busy || signedCount < required}
+                                onClick={() => void submitStep()}
+                                className="w-full rounded-full bg-[#163300] py-3 text-sm font-semibold text-white disabled:opacity-40"
+                              >
+                                {busy ? "Submitting…" : `Assemble & submit (${required} signatures)`}
+                              </button>
+                            </>
+                          )}
+                        </>
+                      )}
+                    </div>
+                  )}
+                </li>
+              );
+            })}
           </ol>
-          <p className="mt-4 text-xs leading-relaxed text-[#a3a39c]">
-            Signing rounds activate with the backend coordinator (FRONTEND.md
-            B2): each step collects member signatures on the exact transaction,
-            in order. This preview uses the same builders the coordinator runs.
-          </p>
+          {error && (
+            <p className="mt-4 rounded-[12px] bg-red-50 px-4 py-3 text-sm text-[#e5484d]">{error}</p>
+          )}
+          {allDone && (
+            <p className="mt-4 rounded-[12px] bg-[#f4f6f1] px-4 py-3 text-sm text-[#163300]">
+              All chain steps confirmed. Continue to funding.
+            </p>
+          )}
         </div>
       </div>
     </WizardShell>

@@ -6,7 +6,10 @@ _install:
     @if [ ! -d node_modules ] || [ package.json -nt node_modules ]; then pnpm install --frozen-lockfile; fi
 
 # Production build (also typechecks the app code paths Next validates).
+# The frontend consumes cuefinance-off-chain by file: dependency, so its
+# dist/ must exist first (built by the off-chain component's own build).
 build: _install
+    @just -f ../off-chain/Justfile build
     @pnpm build
 
 # Smoke test: production build must succeed.
